@@ -1,0 +1,7 @@
+node_modules/
+*.jsonl
+auditoria/
+.env
+*.key
+lectura-log.txt
+__pycache__/

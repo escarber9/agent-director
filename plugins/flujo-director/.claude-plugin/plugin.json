@@ -1,0 +1,8 @@
+{
+  "name": "flujo-director",
+  "version": "0.1.0",
+  "description": "Flujo de trabajo con director que delega en Explore/implementer/tester/reviewer, auditor que exige pasos, guardia de herramientas y panel de auditoria (Windows, PowerShell 5.1).",
+  "license": "MIT",
+  "author": { "name": "flujo-director contributors" },
+  "types": "./types/index.d.ts"
+}
