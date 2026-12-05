@@ -2,7 +2,10 @@
   "name": "flujo-director",
   "version": "0.1.0",
   "description": "Flujo de trabajo con director que delega en Explore/implementer/tester/reviewer, auditor que exige pasos, guardia de herramientas y panel de auditoría (Windows, PowerShell 5.1).",
+  "homepage": "https://github.com/escarber9/flujo-director",
+  "repository": "https://github.com/escarber9/flujo-director",
   "license": "MIT",
+  "keywords": ["claude-code", "subagents", "hooks", "auditor", "windows", "powershell"],
   "author": {
     "name": "flujo-director contributors"
   },

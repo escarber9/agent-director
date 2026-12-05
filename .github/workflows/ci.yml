@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pruebas:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Instalador nativo recomendado: https://code.claude.com/docs/en/setup
+      - name: Instalar Claude Code
+        shell: powershell
+        run: |
+          irm https://claude.ai/install.ps1 | iex
+          "$env:USERPROFILE\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & "$env:USERPROFILE\.local\bin\claude.exe" --version
+
+      - name: Pruebas de hooks y version
+        shell: powershell
+        run: |
+          $fallo = $false
+          foreach ($f in Get-ChildItem pruebas\probar-*.ps1) {
+            Write-Host "== $($f.Name)"
+            powershell -NoProfile -ExecutionPolicy Bypass -File $f.FullName
+            if ($LASTEXITCODE -ne 0) { $fallo = $true; Write-Host "FALLO: $($f.Name)" }
+          }
+          if ($fallo) { exit 1 }
+
+      # Pueden necesitar sesion o clave: no se usan secretos, por eso no bloquean.
+      - name: Validar marketplace
+        continue-on-error: true
+        shell: powershell
+        run: claude plugin validate .
+
+      - name: Validar plugin
+        continue-on-error: true
+        shell: powershell
+        run: claude plugin validate plugins/flujo-director
+
+      - name: Prueba del panel
+        continue-on-error: true
+        shell: powershell
+        working-directory: plugins/flujo-director
+        run: claude plugin test .
