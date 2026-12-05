@@ -5,6 +5,6 @@ Plugin de Claude Code (Windows + PowerShell 5.1): director que delega en los age
 ## Instalación
 
 ```
-/plugin marketplace add <usuario>/flujo-director
+/plugin marketplace add escarber9/flujo-director
 /plugin install flujo-director@flujo-director
 ```

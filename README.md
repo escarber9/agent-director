@@ -22,18 +22,18 @@ Un plugin de Claude Code para trabajar con un flujo de "director":
 ## Instalación
 
 ```
-claude plugin marketplace add <usuario>/flujo-director
+claude plugin marketplace add escarber9/flujo-director
 claude plugin install flujo-director@flujo-director
 ```
 
 Dentro de una sesión de Claude Code:
 
 ```
-/plugin marketplace add <usuario>/flujo-director
+/plugin marketplace add escarber9/flujo-director
 /plugin install flujo-director@flujo-director
 ```
 
-En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `<usuario>/flujo-director`, y después Add plugin.
+En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `escarber9/flujo-director`, y después Add plugin.
 
 ## Variables AUDIT_*
 
