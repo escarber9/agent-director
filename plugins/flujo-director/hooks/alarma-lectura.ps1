@@ -47,7 +47,9 @@ $bloquear = $kb -gt $limiteKB
 
 # Registro (sin el contenido del archivo)
 if ($archivo) {
-  $log = Join-Path $PSScriptRoot 'lectura-log.txt'
+  $dirLog = if ($env:AUDIT_REGISTRO) { Split-Path $env:AUDIT_REGISTRO -Parent } else { Join-Path (Get-UserClaudeDir) 'auditoria' }
+  $null = New-Item -ItemType Directory -Force -Path $dirLog -ErrorAction SilentlyContinue
+  $log = Join-Path $dirLog 'lectura-log.txt'
   "{0} | LIDER | {1} | {2} | {3} KB | bloqueado={4}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $via, $archivo, $kb, $bloquear | Add-Content -LiteralPath $log -Encoding UTF8
 }
 

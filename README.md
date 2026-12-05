@@ -6,12 +6,12 @@
 
 Un plugin de Claude Code para trabajar con un flujo de "director":
 
-- **Director + agentes**: el modelo grande planea, decide y aprueba; delega en `Explore` (lee), `implementer` (escribe), `tester` (prueba) y `reviewer` (revisa).
+- **Director + agentes**: el modelo grande planea, decide y aprueba; delega en `flujo-director:explore` (lee), `flujo-director:implementer` (escribe), `flujo-director:tester` (prueba) y `flujo-director:reviewer` (revisa).
 - **Auditor** (`auditoria.ps1`, hook `Stop`): al terminar cada turno revisa que se hayan hecho los pasos esperados (agentes usados, pruebas, revisión, commit) y bloquea una vez para avisar si falta alguno. Escribe un registro que lee el panel.
 - **Guardia** (`guardia.ps1`, `alarma-lectura.ps1`, hooks `PreToolUse`): avisa o bloquea cuando el director lee archivos grandes o escribe/edita demasiado en vez de delegar.
 - **No reanudar** (`no-reanudar.ps1`): bloquea `SendMessage` a agentes ya creados (arrastran toda su historia); se lanza uno nuevo.
 - **Panel**: un panel lateral con el estado del flujo, agentes activos, avisos, contexto y caché.
-- **Skill `guardar-progreso`**: guarda el avance en `PLAN.md` y `PROGRESO.md` para retomar en otra sesión.
+- **Skill `/flujo-director:guardar-progreso`**: guarda el avance en `PLAN.md` y `PROGRESO.md` para retomar en otra sesión.
 
 ## Requisitos
 
@@ -24,6 +24,13 @@ Un plugin de Claude Code para trabajar con un flujo de "director":
 ```
 claude plugin marketplace add <usuario>/flujo-director
 claude plugin install flujo-director@flujo-director
+```
+
+Dentro de una sesión de Claude Code:
+
+```
+/plugin marketplace add <usuario>/flujo-director
+/plugin install flujo-director@flujo-director
 ```
 
 En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `<usuario>/flujo-director`, y después Add plugin.
@@ -45,19 +52,29 @@ Se definen como variables de entorno (por ejemplo en `env` de `settings.json`). 
 | `AUDIT_CTX_AVISO` | 80 | % de contexto para el aviso (amarillo) |
 | `AUDIT_CTX_CAMBIO` | 90 | % de contexto para el cambio de sesión (rojo) |
 
-Opcionales: `AUDIT_REGISTRO` (ruta del registro), `AUDIT_RESPALDO` (carpeta de respaldo de configuración; sin ella el aviso de respaldo queda apagado).
+Opcionales:
+
+- `GUARDIA_MAX_LINEAS`: alias de `AUDIT_MAX_LINEAS` (defecto 10); si ambas existen, manda `AUDIT_MAX_LINEAS`.
+- `AUDIT_REGISTRO`: ruta del archivo de registro (defecto `<carpeta de configuración>\auditoria\registro.jsonl`). El log de lecturas `lectura-log.txt` se guarda en la misma carpeta.
+- `AUDIT_NO_TOAST`: con cualquier valor no vacío apaga la notificación toast de Windows del auditor (defecto: la muestra). Equivale a crear el archivo vacío `auditoria\sin-notificacion` en la carpeta de configuración del usuario (`%CLAUDE_CONFIG_DIR%` o `%USERPROFILE%\.claude`).
+- `AUDIT_RESPALDO`: carpeta de respaldo de la configuración; sin ella el aviso de respaldo queda apagado (defecto: apagado).
+- `AUDIT_REPO_RESPALDO`: carpeta del repositorio git donde se comprueba que el respaldo no tenga cambios sin commit (defecto: el valor de `AUDIT_RESPALDO`).
 
 El registro del auditor se guarda en `%CLAUDE_CONFIG_DIR%\auditoria\registro.jsonl` (o `%USERPROFILE%\.claude\auditoria\registro.jsonl`); el panel lo lee de la misma ruta.
+
+## Nombres con espacio de nombres
+
+Al ser un plugin, los agentes se invocan como `flujo-director:explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer`, y la skill como `/flujo-director:guardar-progreso`. El auditor y el panel aceptan estos nombres (y los sin prefijo).
 
 ## Reglas sugeridas para tu CLAUDE.md
 
 ```markdown
 # Flujo de trabajo
-- El director (modelo grande) planea, decide y aprueba. Delegar: `Explore` lee, `implementer` escribe, `tester` prueba, `reviewer` revisa. Intervenir directo solo en cambios mínimos.
+- El director (modelo grande) planea, decide y aprueba. Delegar: `flujo-director:explore` lee, `flujo-director:implementer` escribe, `flujo-director:tester` prueba, `flujo-director:reviewer` revisa. Intervenir directo solo en cambios mínimos.
 - Lanzar siempre un agente nuevo con un pedido corto (qué archivos, qué cambiar, informe breve); no reanudar uno anterior con SendMessage.
-- Si se cambió código y no se usó `tester` o `reviewer`, escribir una línea `Sin tester: <razón>` / `Sin reviewer: <razón>`.
+- Si se cambió código y no se usó `tester` o `reviewer` (los agentes `flujo-director:tester` y `flujo-director:reviewer`), escribir una línea `Sin tester: <razón>` / `Sin reviewer: <razón>`.
 - Pedir informes cortos a los agentes; no leer código ni salidas largas en el contexto del director.
-- Leer código existente o archivos largos: con `Explore`, no directo (salvo archivos de pocas líneas).
+- Leer código existente o archivos largos: con `flujo-director:explore`, no directo (salvo archivos de pocas líneas).
 - Investigar en internet o revisar páginas web: delegarlo a un agente con informe corto y fuentes.
 - Archivos pesados que no están en git: copiarlos a `respaldos/` con fecha y hora antes de modificarlos; `respaldos/` va en `.gitignore`.
 - Trabajos largos: `PLAN.md` (fases) + `PROGRESO.md` (fase actual), una fase por sesión.
@@ -81,7 +98,8 @@ El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; b�
 
 - Solo Windows (hooks en PowerShell 5.1).
 - El panel usa APIs de mods de Claude Code que pueden cambiar entre versiones.
-- Los agentes `Explore`, `implementer`, `tester` y `reviewer` y los textos del auditor están en español.
+- El respaldo automático de la configuración (copia a otra carpeta) no está incluido; `AUDIT_RESPALDO` solo activa el aviso si una carpeta de respaldo propia está desactualizada.
+- Los agentes `flujo-director:explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer` y los textos del auditor están en español.
 
 ## Desarrollo
 

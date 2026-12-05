@@ -10,6 +10,7 @@ $acc = Join-Path $base 'carpeta áé'; New-Item -ItemType Directory $acc | Out-N
 $grande = Join-Path $base 'archivo_grande.py'; [IO.File]::WriteAllText($grande, ('x' * 30000))
 $chico = Join-Path $base 'chico.py'; [IO.File]::WriteAllText($chico, 'x')
 $grandeAcc = Join-Path $acc 'grande ñ.py'; [IO.File]::WriteAllText($grandeAcc, ('x' * 30000))
+$env:AUDIT_REGISTRO = Join-Path $base 'aud/registro.jsonl'
 $script:n = 0; $script:tot = 0
 function T($nombre, $tool, $inp, $agent, $esperaBloqueo) {
   $o = @{ tool_name = $tool; tool_input = $inp; cwd = $base }
@@ -41,4 +42,6 @@ Remove-Item Env:AUDIT_LECTURA_KB
 $env:AUDIT_LECTURA_LINEAS = '50'
 T 'AUDIT_LECTURA_LINEAS=50: Read limit 100 bloqueado' 'Read' @{ file_path = $grande; limit = 100 } $false $true
 Remove-Item Env:AUDIT_LECTURA_LINEAS
+$script:tot++; $okLog = (Test-Path (Join-Path $base "aud/lectura-log.txt")) -and -not (Test-Path (Join-Path $plug "hooks/lectura-log.txt")); if ($okLog) { $script:n++ }
+"log en carpeta auditoria (no en el plugin): $(if ($okLog) { 'OK' } else { 'FALLA' })"
 "RESULTADO: $script:n/$script:tot"

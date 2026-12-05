@@ -347,6 +347,12 @@ $viejo = @((U 'turno viejo'), (Ag 'Explore'), (Ag 'reviewer'), 'no es json {{{')
 $o = (J @{ transcript_path=$big; cwd=$limpio; session_id='big1' }) | powershell -NoProfile -ExecutionPolicy Bypass -File $hook
 Check 'tu1 transcript grande: solo el turno actual' ((Get-Item $big).Length -gt 150000 -and ($o -match 'implementer usado') -and ($o -notmatch 'Explore') -and ($o -notmatch 'reviewer'))
 
+# Agentes de plugin con espacio de nombres (flujo-director:tester)
+$r = Run @((U 'haz algo'), (Ag 'flujo-director:implementer'), (Ag 'flujo-director:tester'), (Ag 'flujo-director:reviewer')) $limpio
+Check 'ns1 plugin tester/reviewer dados por hechos' (($r.out -match 'implementer usado') -and ($r.out -match 'tester usado') -and ($r.out -match 'reviewer usado') -and ($r.out -notmatch 'NO usado'))
+$r = Run @((U 'x'), (Ag 'flujo-director:Explore'), (Ag 'flujo-director:implementer'), (A 'Read' @{}), (A 'Read' @{}), (A 'Grep' @{}), (A 'Read' @{}), (A 'Glob' @{}), (A 'Read' @{})) $limpio
+Check 'ns2 plugin Explore evita aviso de lecturas' (($r.out -notmatch 'leyó/buscó') -and ($r.out -match 'Explore usado'))
+
 '--- real ---'
 $real = $null
 $cfgU = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE ".claude" }
