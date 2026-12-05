@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { PluginOptions, Register } from 'claude-code'
 
 import type { Activo, Entrada, Hecho, Paso, Vista } from '../types'
 
@@ -182,7 +182,7 @@ export function minutosCache(raw: string | undefined): number {
   return raw !== undefined && raw.trim() !== '' && Number.isFinite(n) && n > 0 ? n : MIN_CACHE_DEFECTO
 }
 
-const minutosConfigurados = (): number => minutosCache(envProceso()?.AUDIT_CACHE_MIN)
+const minutosConfigurados = (): number => minutosCache(ajuste('AUDIT_CACHE_MIN'))
 
 export function renovarCache(v: Vista, ms: number, minutos: number): Vista {
   return { ...v, cacheFin: ms + minutos * 60_000, cacheAviso: false }
@@ -270,14 +270,35 @@ export function umbralesCtx(e: EnvCtx): UmbralesCtx {
 const envProceso = (): Record<string, string | undefined> | undefined =>
   (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
 
-const umbralesConfigurados = (): UmbralesCtx => {
-  const env = envProceso()
-
-  return umbralesCtx({
-    avisoPct: env?.AUDIT_CTX_AVISO,
-    cambioPct: env?.AUDIT_CTX_CAMBIO,
-  })
+// Claves de userConfig (plugin.json) y su variable de entorno de respaldo.
+const CLAVES_AJUSTE: Record<string, string> = {
+  AUDIT_CACHE_MIN: 'audit_cache_min',
+  AUDIT_CTX_AVISO: 'audit_ctx_aviso',
+  AUDIT_CTX_CAMBIO: 'audit_ctx_cambio',
 }
+
+// Lógica pura: valor de un ajuste como texto. Primero el userConfig (`options` de register);
+// si falta, la variable de entorno si existe; si no, undefined (rige el valor por defecto).
+export function valorAjuste(
+  nombre: string,
+  opciones: PluginOptions | undefined,
+  env: Record<string, string | undefined> | undefined,
+): string | undefined {
+  const v = opciones?.[CLAVES_AJUSTE[nombre] ?? '']
+  if (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) return String(v)
+
+  return env?.[nombre]
+}
+
+// Opciones del plugin tal como las entregó el motor a register (se renuevan al recargar el módulo).
+let opcionesPlugin: PluginOptions | undefined
+const ajuste = (nombre: string): string | undefined => valorAjuste(nombre, opcionesPlugin, envProceso())
+
+const umbralesConfigurados = (): UmbralesCtx =>
+  umbralesCtx({
+    avisoPct: ajuste('AUDIT_CTX_AVISO'),
+    cambioPct: ajuste('AUDIT_CTX_CAMBIO'),
+  })
 
 const enTokens = (pct: number, limite: number): number => (limite > 0 ? (pct / 100) * limite : Infinity)
 
@@ -670,7 +691,8 @@ async function cambiar($: any, f: (v: Vista) => Vista): Promise<void> {
 
 const esDeSubagente = (e: unknown): boolean => !!(e as { agentId?: string }).agentId
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  opcionesPlugin = options
   on('session.start', async ($, e, next) => {
     try {
       await $.command.register({
