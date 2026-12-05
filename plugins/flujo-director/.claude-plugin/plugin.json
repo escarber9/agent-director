@@ -3,6 +3,35 @@
   "version": "0.1.0",
   "description": "Flujo de trabajo con director que delega en Explore/implementer/tester/reviewer, auditor que exige pasos, guardia de herramientas y panel de auditoria (Windows, PowerShell 5.1).",
   "license": "MIT",
-  "author": { "name": "flujo-director contributors" },
-  "types": "./types/index.d.ts"
+  "author": {
+    "name": "flujo-director contributors"
+  },
+  "types": "./types/index.d.ts",
+  "icon": "./icon.svg",
+  "userConfig": {
+    "audit_cache_min": {
+      "type": "number",
+      "title": "Minutos de vida de la cache",
+      "description": "Duracion de la cache de prompts que cuenta el panel (AUDIT_CACHE_MIN).",
+      "default": 60,
+      "min": 1,
+      "max": 1440
+    },
+    "audit_ctx_aviso": {
+      "type": "number",
+      "title": "Aviso de chat largo (%)",
+      "description": "Porcentaje del limite de compactacion desde el que el panel avisa (AUDIT_CTX_AVISO).",
+      "default": 80,
+      "min": 1,
+      "max": 100
+    },
+    "audit_ctx_cambio": {
+      "type": "number",
+      "title": "Cambiar de chat (%)",
+      "description": "Porcentaje del limite de compactacion desde el que el panel pide cambiar de chat (AUDIT_CTX_CAMBIO).",
+      "default": 90,
+      "min": 1,
+      "max": 100
+    }
+  }
 }

@@ -1,6 +1,6 @@
 # flujo-director (plugin)
 
-Plugin de Claude Code (Windows + PowerShell 5.1): director que delega en los agentes Explore, implementer, tester y reviewer; auditor de fin de turno que exige pasos, guardia de lecturas y escrituras, bloqueo de reanudar subagentes, skill `guardar-progreso` y panel de auditoría. Ver el README de la raíz del repositorio para instalación, variables `AUDIT_*` y límites.
+Plugin de Claude Code (Windows + PowerShell 5.1): director que delega en los agentes Explore, implementer, tester y reviewer; auditor de fin de turno que exige pasos, guardia de lecturas y escrituras, bloqueo de reanudar subagentes, skill `guardar-progreso` y panel de auditoría. Ver el README de la raíz del repositorio para instalación, variables `AUDIT_*` y límites. Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan en `/config` como opciones del plugin (`audit_cache_min`, `audit_ctx_aviso`, `audit_ctx_cambio`; defectos 60/80/90); la variable de entorno queda de respaldo.
 
 ## Instalación
 

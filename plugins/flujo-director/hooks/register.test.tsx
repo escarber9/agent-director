@@ -42,12 +42,16 @@ import {
   lineaResumen,
   svgBarra,
   umbralesCtx,
+  valorAjuste,
   umbralesEnTokens,
   limiteCompactacion,
   pedirUso,
   terminarUso,
   CTL_USO_INICIAL,
 } from './register'
+
+// Respuesta de $.fs.stat de un archivo con ese tamaño.
+const stat = (size: number) => ({ kind: 'file' as const, size, mtimeMs: 0, isLink: false })
 
 const PANE = {
   plugin: 'flujo-director',
@@ -95,7 +99,7 @@ test('con un registro con falta muestra el aviso rojo', async ($, on) => {
   on('command.register', () => ({ value: { command: 'auditoria' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.id', () => ({ value: 'sesion-1' }))
-  on('fs.stat', () => ({ value: { size: datos.length } }))
+  on('fs.stat', () => ({ value: stat(datos.length) }))
   on('fs.read', () => ({ value: datos }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
 
@@ -197,7 +201,7 @@ test('desktop dibuja la cabecera con Svg animado mientras se trabaja', async ($,
   on('command.register', () => ({ value: { command: 'auditoria' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.id', () => ({ value: 's' }))
-  on('fs.stat', () => ({ value: { size: 0 } }))
+  on('fs.stat', () => ({ value: stat(0) }))
   on('fs.read', () => ({ value: '' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
@@ -210,7 +214,7 @@ test('terminal: monta sin size/weight y sin refusar el árbol', async ($, on) =>
   on('command.register', () => ({ value: { command: 'auditoria' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.id', () => ({ value: 's' }))
-  on('fs.stat', () => ({ value: { size: 0 } }))
+  on('fs.stat', () => ({ value: stat(0) }))
   on('fs.read', () => ({ value: '' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -644,4 +648,21 @@ test('agentes de plugin con espacio de nombres: marcan el paso y se etiquetan si
   expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'flujo-director:Explore' })).toBe('Explore')
   expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'otro:general-purpose' })).toBeUndefined()
   expect(etiquetaHerramienta({ tool: 'Agent', subagent_type: 'flujo-director:implementer', description: 'panel' })).toBe('implementer · panel')
+})
+
+test('valorAjuste: userConfig primero, luego la variable de entorno, si no nada', () => {
+  expect(valorAjuste('AUDIT_CACHE_MIN', { audit_cache_min: 5 }, { AUDIT_CACHE_MIN: '99' })).toBe('5')
+  expect(valorAjuste('AUDIT_CTX_AVISO', { audit_ctx_aviso: '70' }, undefined)).toBe('70')
+  expect(valorAjuste('AUDIT_CACHE_MIN', {}, { AUDIT_CACHE_MIN: '30' })).toBe('30')
+  expect(valorAjuste('AUDIT_CTX_CAMBIO', undefined, {})).toBeUndefined()
+  expect(valorAjuste('OTRA', { audit_cache_min: 5 }, undefined)).toBeUndefined()
+})
+
+test('valorAjuste alimenta minutosCache y umbralesCtx', () => {
+  expect(minutosCache(valorAjuste('AUDIT_CACHE_MIN', { audit_cache_min: 5 }, undefined))).toBe(5)
+  const u = umbralesCtx({
+    avisoPct: valorAjuste('AUDIT_CTX_AVISO', { audit_ctx_aviso: 70 }, undefined),
+    cambioPct: valorAjuste('AUDIT_CTX_CAMBIO', { audit_ctx_cambio: 85 }, undefined),
+  })
+  expect(u).toEqual({ avisoPct: 70, cambioPct: 85 })
 })
