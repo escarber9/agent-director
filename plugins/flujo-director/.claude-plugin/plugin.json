@@ -1,7 +1,7 @@
 {
   "name": "flujo-director",
   "version": "0.1.0",
-  "description": "Flujo de trabajo con director que delega en Explore/implementer/tester/reviewer, auditor que exige pasos, guardia de herramientas y panel de auditoria (Windows, PowerShell 5.1).",
+  "description": "Flujo de trabajo con director que delega en Explore/implementer/tester/reviewer, auditor que exige pasos, guardia de herramientas y panel de auditoría (Windows, PowerShell 5.1).",
   "license": "MIT",
   "author": {
     "name": "flujo-director contributors"
@@ -11,25 +11,22 @@
   "userConfig": {
     "audit_cache_min": {
       "type": "number",
-      "title": "Minutos de vida de la cache",
-      "description": "Duracion de la cache de prompts que cuenta el panel (AUDIT_CACHE_MIN).",
-      "default": 60,
+      "title": "Minutos de vida de la caché",
+      "description": "Duración de la caché de prompts que cuenta el panel. Vacío = 60 (o la variable AUDIT_CACHE_MIN).",
       "min": 1,
       "max": 1440
     },
     "audit_ctx_aviso": {
       "type": "number",
       "title": "Aviso de chat largo (%)",
-      "description": "Porcentaje del limite de compactacion desde el que el panel avisa (AUDIT_CTX_AVISO).",
-      "default": 80,
+      "description": "Porcentaje del límite de compactación desde el que el panel avisa. Vacío = 80 (o AUDIT_CTX_AVISO).",
       "min": 1,
       "max": 100
     },
     "audit_ctx_cambio": {
       "type": "number",
       "title": "Cambiar de chat (%)",
-      "description": "Porcentaje del limite de compactacion desde el que el panel pide cambiar de chat (AUDIT_CTX_CAMBIO).",
-      "default": 90,
+      "description": "Porcentaje del límite de compactación desde el que el panel pide cambiar de chat. Vacío = 90 (o AUDIT_CTX_CAMBIO). Debe ser mayor que el aviso; si no, se usan 80/90.",
       "min": 1,
       "max": 100
     }

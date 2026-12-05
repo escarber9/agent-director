@@ -52,7 +52,7 @@ Se definen como variables de entorno (por ejemplo en `env` de `settings.json`). 
 | `AUDIT_CTX_AVISO` | 80 | % de contexto para el aviso (amarillo) |
 | `AUDIT_CTX_CAMBIO` | 90 | % de contexto para el cambio de sesión (rojo) |
 
-Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan sin variables de entorno, como opciones del plugin (`userConfig` de `plugin.json`): ábrelas en `/config` (filas "Minutos de vida de la cache", "Aviso de chat largo (%)", "Cambiar de chat (%)") o en `settings.json` bajo `pluginConfigs["flujo-director"].options` con las claves `audit_cache_min`, `audit_ctx_aviso` y `audit_ctx_cambio`. El panel se recarga al cambiarlas. La variable de entorno solo se usa de respaldo si la opción no tiene valor.
+Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan sin variables de entorno, como opciones del plugin (`userConfig` de `plugin.json`): ábrelas en `/config` (filas "Minutos de vida de la caché", "Aviso de chat largo (%)", "Cambiar de chat (%)") o en `settings.json` bajo `pluginConfigs["flujo-director"].options` con las claves `audit_cache_min`, `audit_ctx_aviso` y `audit_ctx_cambio`. Si una opción se deja vacía, se usa la variable de entorno y, si tampoco está, el valor por defecto. El aviso debe ser menor que el cambio; si no, se usan los dos por defecto (80/90). Si el panel no refleja el cambio, abre un chat nuevo.
 
 Opcionales:
 
