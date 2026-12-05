@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   pruebas:
     runs-on: windows-latest
@@ -17,7 +20,7 @@ jobs:
         shell: powershell
         run: |
           irm https://claude.ai/install.ps1 | iex
-          "$env:USERPROFILE\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "$env:USERPROFILE\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding ascii
           & "$env:USERPROFILE\.local\bin\claude.exe" --version
 
       - name: Pruebas de hooks y version

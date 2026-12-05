@@ -1,7 +1,8 @@
 # flujo-director
-n[![CI](https://github.com/escarber9/flujo-director/actions/workflows/ci.yml/badge.svg)](https://github.com/escarber9/flujo-director/actions/workflows/ci.yml)
 
-**English summary.** A Claude Code plugin (marketplace included) for Windows + PowerShell 5.1. A strong "director" model plans and decides, and delegates work to four agents (Explore reads, implementer writes, tester runs, reviewer reviews). Hooks add an end-of-turn auditor that requires the expected steps (tester/reviewer/commit...), a guard that limits oversized reads and writes, a block on resuming subagents, and a side panel that shows the audit. Install: `claude plugin marketplace add <user>/flujo-director`, then `claude plugin install flujo-director@flujo-director`. Windows only; the panel uses mod APIs that may change.
+[![CI](https://github.com/escarber9/flujo-director/actions/workflows/ci.yml/badge.svg)](https://github.com/escarber9/flujo-director/actions/workflows/ci.yml)
+
+**English summary.** A Claude Code plugin (marketplace included) for Windows + PowerShell 5.1. A strong "director" model plans and decides, and delegates work to four agents (Explore reads, implementer writes, tester runs, reviewer reviews). Hooks add an end-of-turn auditor that requires the expected steps (tester/reviewer/commit...), a guard that limits oversized reads and writes, a block on resuming subagents, and a side panel that shows the audit. Install: `claude plugin marketplace add escarber9/flujo-director`, then `claude plugin install flujo-director@flujo-director`. Windows only; the panel uses mod APIs that may change.
 
 ## Qué es
 
