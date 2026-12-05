@@ -566,7 +566,7 @@ test('memoria: límite 400k avisa en 320k (80%) y 360k (90%)', async () => {
   expect(mem(330_000, 400_000)?.color).toBe('#d29922')
   expect(mem(330_000, 400_000)?.aviso).toContain('Chat largo')
   expect(mem(380_000, 400_000)?.color).toBe('#f85149')
-  expect(mem(380_000, 400_000)?.aviso).toContain('/guardar-progreso')
+  expect(mem(380_000, 400_000)?.aviso).toContain('/flujo-director:guardar-progreso')
   expect(svgBarra(55, '#d29922')).toContain('fill="#d29922"')
 })
 
@@ -636,4 +636,12 @@ test('terminal: la línea corta añade chat largo / cambia de chat', async () =>
   expect(l(330_000)).toBe('Memoria 330k/400k · ⚠ chat largo')
   expect(l(380_000)).toBe('Memoria 380k/400k · cambia de chat')
   expect(lineaResumen({ ...BASE, tokens: 100_000 }, 0)).toBe('Memoria 100k')
+})
+
+test('agentes de plugin con espacio de nombres: marcan el paso y se etiquetan sin prefijo', async () => {
+  expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'flujo-director:tester' })).toBe('tester')
+  expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'flujo-director:reviewer' })).toBe('reviewer')
+  expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'flujo-director:Explore' })).toBe('Explore')
+  expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'otro:general-purpose' })).toBeUndefined()
+  expect(etiquetaHerramienta({ tool: 'Agent', subagent_type: 'flujo-director:implementer', description: 'panel' })).toBe('implementer · panel')
 })

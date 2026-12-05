@@ -302,7 +302,7 @@ try {
         foreach ($b in @($c)) {
             if ($e.type -eq 'assistant' -and $b.type -eq 'tool_use') {
                 if ($b.name -eq 'Agent' -or $b.name -eq 'Task') {
-                    $s = [string]$b.input.subagent_type
+                    $s = ([string]$b.input.subagent_type) -replace "^[^:]+:", ''
                     if ($s) { $agentes[$s.ToLower()] = $true }
                     if ($s -eq 'implementer') { $trabajo = $true }
                     [void]$lanz.Add(@{ id = [string]$b.id; tipo = $s; descripcion = [string]$b.input.description })

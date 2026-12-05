@@ -250,7 +250,7 @@ export type EnvCtx = { avisoPct?: string; cambioPct?: string }
 export const CTX_AVISO_DEFECTO = 80
 export const CTX_CAMBIO_DEFECTO = 90
 const AVISO_AMARILLO = '⚠ Chat largo: al terminar esta tarea, guarda el progreso y abre uno nuevo'
-const AVISO_ROJO = '→ Cambia de chat ya: escribe /guardar-progreso y luego "continúa" en uno nuevo'
+const AVISO_ROJO = '→ Cambia de chat ya: escribe /flujo-director:guardar-progreso y luego "continúa" en uno nuevo'
 
 const entero = (raw: string | undefined, digitos: RegExp, min: number, max: number): number | undefined => {
   if (raw === undefined || !digitos.test(raw)) return undefined
@@ -434,11 +434,16 @@ export const esAgente = (e: Record<string, unknown>): boolean => esAgenteTool(te
 
 export const PASOS = ['Explore', 'implementer', 'tester', 'reviewer', 'commit']
 
+// Quita el espacio de nombres de plugin ("flujo-director:tester" -> "tester").
+export function tipoAgente(v: unknown): string {
+  return texto(v).replace(/^[^:]+:/, '')
+}
+
 // Lógica pura: evento tool.call -> paso del flujo al que corresponde (si alguno).
 export function pasoDeHerramienta(e: Record<string, unknown>): string | undefined {
   const nombre = texto(e.tool)
   if (esAgenteTool(nombre)) {
-    const tipo = texto(e.subagent_type).toLowerCase()
+    const tipo = tipoAgente(e.subagent_type).toLowerCase()
 
     return PASOS.slice(0, 4).find(p => p.toLowerCase() === tipo)
   }
@@ -475,7 +480,7 @@ export function etiquetaHerramienta(e: Record<string, unknown>): string {
   const nombre = texto(e.tool)
   let t: string
   if (esAgenteTool(nombre)) {
-    t = `${texto(e.subagent_type) || 'general-purpose'} · ${texto(e.description)}`
+    t = `${tipoAgente(e.subagent_type) || 'general-purpose'} · ${texto(e.description)}`
   } else if (nombre === 'Bash') {
     t = texto(e.description) || 'Ejecutar comando'
   } else if (nombre === 'Grep' || nombre === 'Glob') {
