@@ -1,0 +1,1220 @@
+import { atom, read, update } from 'claude-code'
+import type { Register } from 'claude-code'
+
+import type { Activo, Entrada, Hecho, Paso, Vista } from '../types'
+
+const PANEL = 'auditoria'
+// Último recurso (sin variables de entorno): ruta relativa, no fija a una PC
+const REGISTRO_RESPALDO = '.claude/auditoria/registro.jsonl'
+type EntornoRuta = { AUDIT_REGISTRO?: string; CLAUDE_CONFIG_DIR?: string; USERPROFILE?: string; HOME?: string }
+
+// Ruta del registro: AUDIT_REGISTRO, luego CLAUDE_CONFIG_DIR/auditoria, luego home/.claude/auditoria, luego `respaldo`.
+export function rutaRegistro(env: EntornoRuta | undefined, respaldo: string): string {
+  if (env?.AUDIT_REGISTRO) return env.AUDIT_REGISTRO
+  if (env?.CLAUDE_CONFIG_DIR) return `${env.CLAUDE_CONFIG_DIR.replace(/[\\/]+$/, '')}/auditoria/registro.jsonl`
+  const home = env?.USERPROFILE || env?.HOME
+
+  return home ? `${home.replace(/[\\/]+$/, '')}/.claude/auditoria/registro.jsonl` : respaldo
+}
+
+const REGISTRO = rutaRegistro(
+  (globalThis as { process?: { env?: EntornoRuta } }).process?.env,
+  REGISTRO_RESPALDO,
+)
+const MAX_LECTURA = 1024 * 1024
+const MAX_HECHOS = 8
+const MAX_ACTIVIDAD = 3
+const MAX_ETIQUETA = 26
+const CADUCIDAD_MS = 30 * 60 * 1000
+const CADUCIDAD_ASYNC_MS = 3 * 60 * 60 * 1000
+const VACIO: Vista = {
+  entradas: [],
+  trabajando: false,
+  turnoInicio: 0,
+  ultimoInicio: 0,
+  ultimoMs: 0,
+  activos: [],
+  hechos: [],
+  flujo: [],
+  tokens: 0,
+  limite5h: -1,
+  tick: 0,
+}
+
+const vista = atom({ plugin: 'flujo-director', key: 'vista' } as const, VACIO, {
+  shape: 'vista-7',
+})
+
+// Última lectura del archivo: si no cambia, no se redibuja.
+let ultimoClave: string | undefined
+// Timer de refresco: se cancela antes de crear otro (session.start puede repetirse).
+let timer: { cancel: () => void } | undefined
+// Reloj de 1 s: solo vive mientras hay algo en curso.
+let reloj: { cancel: () => void } | undefined
+// Reloj lento (30 s) de la cuenta atrás de la caché: se para al caducar.
+let relojCache: { cancel: () => void } | undefined
+// agentId (del motor) -> tool_use_id de la llamada Agent que lo lanzó.
+const herramientaDeAgente = new Map<string, string>()
+
+const texto = (v: unknown): string => (typeof v === 'string' ? v : '')
+const lista = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+const textos = (v: unknown): string[] =>
+  lista(v).filter((x): x is string => typeof x === 'string')
+
+function aPaso(r: Record<string, unknown>): Paso {
+  return { paso: texto(r.paso), estado: texto(r.estado), motivo: texto(r.motivo) }
+}
+
+function aEntrada(o: Record<string, unknown>): Entrada {
+  return {
+    ts: texto(o.ts),
+    estado: texto(o.estado),
+    pasos: lista(o.pasos)
+      .filter(a => a !== null && typeof a === 'object')
+      .map(a => aPaso(a as Record<string, unknown>)),
+    avisado: o.avisado === true,
+    bloqueos: textos(o.bloqueos),
+  }
+}
+
+// Lógica pura: líneas JSONL -> entradas de una sesión (ignora líneas rotas).
+export function entradasDeSesion(raw: string, sesion: string): Entrada[] {
+  const salida: Entrada[] = []
+  for (const linea of raw.split('\n')) {
+    if (linea.trim() === '') continue
+    try {
+      const o = JSON.parse(linea) as Record<string, unknown>
+      if (o !== null && typeof o === 'object' && o.session_id === sesion) {
+        salida.push(aEntrada(o))
+      }
+    } catch {
+      // línea rota: se ignora
+    }
+  }
+  // Los turnos sin trabajo (preguntas, comandos) no tapan la última auditoría real.
+  const conTrabajo = salida.filter(e => e.estado !== 'sin_trabajo')
+  return (conTrabajo.length > 0 ? conTrabajo : salida).slice(-30)
+}
+
+const recorta = (s: string, n: number): string =>
+  s.length > n ? `${s.slice(0, n - 1)}…` : s
+
+// ---- Lógica pura del estado en vivo (reductores) ----
+
+const seg = (ms: number): number => Math.max(0, Math.floor(ms / 1000))
+
+export function mmss(ms: number): string {
+  const t = seg(ms)
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
+}
+
+// Mensajes que no escribe el usuario (misma lista que auditoria.ps1).
+const MARCAS_AUTOMATICAS = [
+  'Another Claude session sent a message',
+  '<task-notification',
+  '<agent-message',
+  '<side-sessions-event',
+  '<ci-monitor-event',
+  '[SYSTEM NOTIFICATION',
+  'Stop hook feedback',
+]
+
+export function esTurnoAutomatico(text: string): boolean {
+  const t = (text ?? '').trim()
+
+  return t === '' || MARCAS_AUTOMATICAS.some(m => t.includes(m))
+}
+
+export function iniciarTurno(v: Vista, ms: number, automatico = false): Vista {
+  // Turno automático: el flujo, la actividad y los previos se conservan.
+  if (automatico) return { ...v, trabajando: true, turnoInicio: ms }
+  // Lo que agentes async terminaron fuera de turno se hereda; la Actividad conserva las últimas 3 anteriores.
+  const previos = v.hechos.length > 0 ? v.hechos.slice(0, MAX_ACTIVIDAD) : (v.previos ?? [])
+
+  return {
+    ...v,
+    trabajando: true,
+    turnoInicio: ms,
+    ultimoInicio: ms,
+    hechos: v.herencia?.hechos ?? [],
+    flujo: v.herencia?.flujo ?? [],
+    herencia: undefined,
+    previos,
+  }
+}
+
+export function terminarTurno(v: Vista, ms: number = Date.now()): Vista {
+  const ultimoMs = v.turnoInicio > 0 ? Math.max(0, ms - v.turnoInicio) : v.ultimoMs
+  // Los agentes en segundo plano sobreviven al fin del turno.
+  const ultimoFin = v.turnoInicio > 0 ? ms : v.ultimoFin
+  return { ...v, trabajando: false, turnoInicio: 0, ultimoMs, ultimoFin, activos: v.activos.filter(a => a.asincrono) }
+}
+
+// ---- Formato de hora/duración y caché (lógica pura) ----
+
+const MIN_CACHE_DEFECTO = 60
+const AVISO_CACHE_MS = 5 * 60 * 1000
+const VERDE_CACHE_MS = 10 * 60 * 1000
+const TIC_CACHE_MS = 30 * 1000
+
+// Hora local en 12 h: "1:05 p. m.".
+export function horaLocal(ms: number): string {
+  const d = new Date(ms)
+  const h = d.getHours()
+  const h12 = h % 12 === 0 ? 12 : h % 12
+
+  return `${h12}:${String(d.getMinutes()).padStart(2, '0')}\u00a0${h < 12 ? 'a.\u00a0m.' : 'p.\u00a0m.'}`
+}
+
+// Duración legible: "12 s", "1 min 5 s", "2 min".
+export function duracionLarga(ms: number): string {
+  const t = seg(ms)
+  if (t < 60) return `${t} s`
+  const s = t % 60
+
+  return s === 0 ? `${Math.floor(t / 60)} min` : `${Math.floor(t / 60)} min ${s} s`
+}
+
+// Minutos de vida de la caché: AUDIT_CACHE_MIN si es un número positivo; si no, 60.
+export function minutosCache(raw: string | undefined): number {
+  const n = Number(raw)
+
+  return raw !== undefined && raw.trim() !== '' && Number.isFinite(n) && n > 0 ? n : MIN_CACHE_DEFECTO
+}
+
+const minutosConfigurados = (): number => minutosCache(envProceso()?.AUDIT_CACHE_MIN)
+
+export function renovarCache(v: Vista, ms: number, minutos: number): Vista {
+  return { ...v, cacheFin: ms + minutos * 60_000, cacheAviso: false }
+}
+
+export type DatosCache = { texto: string; detalle: string; color: 'success' | 'warning' | 'error'; caducada: boolean }
+
+const kilos = (n: number): string =>
+  n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`
+
+// Cuenta atrás de la caché; undefined si no hay que mostrarla (turno abierto o sin datos).
+export function datosCache(v: Vista, ms: number): DatosCache | undefined {
+  if (v.trabajando || !v.cacheFin || v.cacheFin <= 0) return undefined
+  const resto = v.cacheFin - ms
+  if (resto <= 0) {
+    const que = v.tokens > 0 ? `los ${kilos(v.tokens)}` : 'todo el contexto'
+
+    return { texto: 'Caché caducada', detalle: `El próximo mensaje relee ${que} completos`, color: 'error', caducada: true }
+  }
+
+  return {
+    texto: `Caché: ${Math.ceil(resto / 60_000)} min`,
+    detalle: '',
+    color: resto >= VERDE_CACHE_MS ? 'success' : 'warning',
+    caducada: false,
+  }
+}
+
+// ¿Toca el aviso de 5 min (una vez por periodo)?
+// Con una caché total de 5 min o menos no se avisa (el aviso saldría nada más renovar).
+export function debeAvisarCache(v: Vista, ms: number, minutosTotales: number = MIN_CACHE_DEFECTO): boolean {
+  if (v.trabajando || !v.cacheFin || v.cacheAviso || minutosTotales * 60_000 <= AVISO_CACHE_MS) return false
+  const resto = v.cacheFin - ms
+
+  return resto > 0 && resto <= AVISO_CACHE_MS
+}
+
+// El reloj de caché solo se cancela fuera de turno y con la caché ya caducada o ausente.
+export function debeCancelarRelojCache(v: Vista, ms: number): boolean {
+  if (v.trabajando) return false
+
+  return !v.cacheFin || ms >= v.cacheFin
+}
+
+// Al abrir la sesión: caché futura = rearmar reloj; ya pasada = limpiarla (sin "caducada").
+export function cacheAlAbrir(v: Vista, ms: number): { vista: Vista; rearmar: boolean } {
+  if (!v.cacheFin) return { vista: v, rearmar: false }
+  if (v.cacheFin > ms) return { vista: v, rearmar: true }
+
+  return { vista: { ...v, cacheFin: undefined, cacheAviso: false }, rearmar: false }
+}
+
+export type NivelMemoria = 'normal' | 'aviso' | 'cambio'
+export type DatosMemoria = {
+  titulo: string
+  texto: string
+  pct?: number
+  nivel?: NivelMemoria
+  color?: string
+  aviso?: string
+}
+export type UmbralesCtx = { avisoPct: number; cambioPct: number }
+export type EnvCtx = { avisoPct?: string; cambioPct?: string }
+
+export const CTX_AVISO_DEFECTO = 80
+export const CTX_CAMBIO_DEFECTO = 90
+const AVISO_AMARILLO = '⚠ Chat largo: al terminar esta tarea, guarda el progreso y abre uno nuevo'
+const AVISO_ROJO = '→ Cambia de chat ya: escribe /guardar-progreso y luego "continúa" en uno nuevo'
+
+const entero = (raw: string | undefined, digitos: RegExp, min: number, max: number): number | undefined => {
+  if (raw === undefined || !digitos.test(raw)) return undefined
+  const n = Number(raw)
+
+  return n >= min && n <= max ? n : undefined
+}
+
+// Umbrales: % del límite de compactación (1–100); valor malo = el de defecto.
+export function umbralesCtx(e: EnvCtx): UmbralesCtx {
+  return {
+    avisoPct: entero(e.avisoPct, /^\d{1,3}$/, 1, 100) ?? CTX_AVISO_DEFECTO,
+    cambioPct: entero(e.cambioPct, /^\d{1,3}$/, 1, 100) ?? CTX_CAMBIO_DEFECTO,
+  }
+}
+
+const envProceso = (): Record<string, string | undefined> | undefined =>
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+
+const umbralesConfigurados = (): UmbralesCtx => {
+  const env = envProceso()
+
+  return umbralesCtx({
+    avisoPct: env?.AUDIT_CTX_AVISO,
+    cambioPct: env?.AUDIT_CTX_CAMBIO,
+  })
+}
+
+const enTokens = (pct: number, limite: number): number => (limite > 0 ? (pct / 100) * limite : Infinity)
+
+// Tokens a partir de los cuales hay aviso / cambio: % del límite (sin límite no hay aviso).
+// Si el amarillo no queda por debajo del rojo, se usan los de defecto.
+export function umbralesEnTokens(u: UmbralesCtx, limite: number): { aviso: number; cambio: number } {
+  const aviso = enTokens(u.avisoPct, limite)
+  const cambio = enTokens(u.cambioPct, limite)
+  if (u.avisoPct < u.cambioPct) return { aviso, cambio }
+
+  return { aviso: enTokens(CTX_AVISO_DEFECTO, limite), cambio: enTokens(CTX_CAMBIO_DEFECTO, limite) }
+}
+
+export function nivelMemoria(tokens: number, u: UmbralesCtx, limite: number): NivelMemoria {
+  const t = umbralesEnTokens(u, limite)
+  if (tokens >= t.cambio) return 'cambio'
+
+  return tokens >= t.aviso ? 'aviso' : 'normal'
+}
+
+const colorNivel = (n: NivelMemoria): string => (n === 'cambio' ? ROJO : n === 'aviso' ? AMARILLO : VERDE)
+
+// Memoria del chat (v.ventana = límite de compactación): sin límite, sin avisos y sin barra.
+export function datosMemoria(v: Vista, u: UmbralesCtx = umbralesConfigurados()): DatosMemoria | undefined {
+  if (v.tokens <= 0) return undefined
+  const w = v.ventana ?? 0
+  const nivel = nivelMemoria(v.tokens, u, w)
+  const aviso = nivel === 'cambio' ? AVISO_ROJO : nivel === 'aviso' ? AVISO_AMARILLO : undefined
+  if (w <= 0) {
+    return { titulo: 'Memoria del chat', texto: kilos(v.tokens), nivel, color: nivel === 'normal' ? undefined : colorNivel(nivel), aviso }
+  }
+  const pct = Math.min(100, Math.round((v.tokens / w) * 100))
+
+  return { titulo: 'Memoria del chat', texto: `${kilos(v.tokens)} de ${kilos(w)} · ${pct}%`, pct, nivel, color: colorNivel(nivel), aviso }
+}
+
+// Línea corta para terminal: "Últ. 1:05 p. m. (12 s) · Memoria 81k/400k · Caché 47 min".
+export function lineaResumen(v: Vista, ms: number): string {
+  const partes: string[] = []
+  if (!v.trabajando && v.ultimoMs > 0 && v.ultimoFin) {
+    partes.push(`Últ. ${horaLocal(v.ultimoFin)} (${duracionLarga(v.ultimoMs)})`)
+  }
+  const m = datosMemoria(v)
+  if (m) {
+    const base = `Memoria ${m.pct === undefined ? kilos(v.tokens) : `${kilos(v.tokens)}/${kilos(v.ventana ?? 0)}`}`
+    partes.push(m.nivel === 'cambio' ? `${base} · cambia de chat` : m.nivel === 'aviso' ? `${base} · ⚠ chat largo` : base)
+  }
+  const c = datosCache(v, ms)
+  if (c) partes.push(c.caducada ? c.texto : c.texto.replace('Caché: ', 'Caché '))
+
+  return partes.join(' · ')
+}
+
+// ¿El resultado de next(e) de un Agent dice que quedó lanzado en segundo plano?
+export function esLanzamientoAsync(r: unknown): boolean {
+  if (r === null || typeof r !== 'object') return false
+  const o = r as { text?: unknown; result?: unknown }
+  let crudo = ''
+  try {
+    crudo = `${texto(o.text)} ${JSON.stringify(o.result ?? '')}`
+  } catch {
+    crudo = texto(o.text)
+  }
+
+  return /Async agent launched|async_launched/i.test(crudo)
+}
+
+export function marcarAsync(v: Vista, id: string): Vista {
+  return { ...v, activos: v.activos.map(a => (a.id === id ? { ...a, asincrono: true } : a)) }
+}
+
+// Id de la actividad async a cerrar por un informe de fin (por agente conocido o, si no, por tipo).
+export function idAsyncDeInforme(v: Vista, idHerramienta: string | undefined, tipo: string): string | undefined {
+  const asyncs = v.activos.filter(a => a.asincrono)
+  const directo = asyncs.find(a => a.id === idHerramienta)
+  if (directo) return directo.id
+  const t = tipo.toLowerCase()
+
+  return asyncs.find(a => a.etiqueta.toLowerCase().startsWith(`${t} ·`))?.id
+}
+
+export function iniciarHerramienta(v: Vista, a: Activo): Vista {
+  return { ...v, activos: [...v.activos.filter(x => x.id !== a.id), a].slice(-20) }
+}
+
+export function terminarHerramienta(v: Vista, id: string, ms: number): Vista {
+  const a = v.activos.find(x => x.id === id)
+  if (!a) return v
+  const hecho: Hecho = { etiqueta: a.etiqueta, seg: seg(ms - a.inicio), agente: a.agente, sub: a.sub }
+  const base = marcarPaso(v, a.paso, hecho.seg)
+  const fuera = !v.trabajando && a.asincrono === true
+  const hechos = [hecho, ...v.hechos].slice(0, MAX_HECHOS)
+  const flujoPrev = v.herencia?.flujo ?? []
+  const flujoHerencia = a.paso
+    ? [...flujoPrev.filter(f => f.paso !== a.paso), { paso: a.paso, seg: hecho.seg }]
+    : flujoPrev
+
+  return {
+    ...base,
+    activos: v.activos.filter(x => x.id !== id),
+    hechos,
+    herencia: fuera
+      ? { flujo: flujoHerencia, hechos: [hecho, ...(v.herencia?.hechos ?? [])].slice(0, MAX_HECHOS) }
+      : v.herencia,
+  }
+}
+
+// Anota un paso del flujo como hecho en este turno (sin paso, no cambia nada).
+export function marcarPaso(v: Vista, paso: string | undefined, segs: number): Vista {
+  if (!paso) return v
+
+  return { ...v, flujo: [...v.flujo.filter(f => f.paso !== paso), { paso, seg: segs }] }
+}
+
+// Quita lo que lleva más de la caducidad en curso (por si un fin de herramienta se perdió).
+export function purgarActivos(v: Vista, ms: number): Vista {
+  const vivos = v.activos.filter(a => ms - a.inicio <= (a.asincrono ? CADUCIDAD_ASYNC_MS : CADUCIDAD_MS))
+  return vivos.length === v.activos.length ? v : { ...v, activos: vivos }
+}
+
+export function conTick(v: Vista, ms: number): Vista {
+  return { ...purgarActivos(v, ms), tick: v.tick + 1 }
+}
+
+export function conConsumo(v: Vista, tokens: number, limite5h: number, ventana?: number): Vista {
+  return { ...v, tokens, limite5h, ventana: ventana && ventana > 0 ? ventana : undefined }
+}
+
+export function hayEnCurso(v: Vista): boolean {
+  return v.trabajando || v.activos.length > 0
+}
+
+const nombreArchivo = (r: string): string => r.split(/[\\/]/).filter(Boolean).at(-1) ?? r
+
+const INTERNAS = new Set(['SubagentHandback', 'ToolSearch', 'SendMessage', 'TaskStop'])
+
+// Herramientas de plomería que no son trabajo real: no se muestran en la Actividad.
+export function esInterna(nombre: string): boolean {
+  return (
+    INTERNAS.has(nombre) ||
+    nombre.startsWith('mcp__ccd_') ||
+    nombre === 'mcp__visualize__read_me'
+  )
+}
+
+// mcp__servidor__herramienta -> herramienta
+export const nombreCorto = (n: string): string => n.replace(/^mcp__.*?__/, '')
+
+const esAgenteTool = (n: string): boolean => n === 'Agent' || n === 'Task'
+
+export const esAgente = (e: Record<string, unknown>): boolean => esAgenteTool(texto(e.tool))
+
+// ---- Pasos del flujo ----
+
+export const PASOS = ['Explore', 'implementer', 'tester', 'reviewer', 'commit']
+
+// Lógica pura: evento tool.call -> paso del flujo al que corresponde (si alguno).
+export function pasoDeHerramienta(e: Record<string, unknown>): string | undefined {
+  const nombre = texto(e.tool)
+  if (esAgenteTool(nombre)) {
+    const tipo = texto(e.subagent_type).toLowerCase()
+
+    return PASOS.slice(0, 4).find(p => p.toLowerCase() === tipo)
+  }
+  if ((nombre === 'Bash' || nombre === 'PowerShell') && /\bgit\s+commit\b/.test(texto(e.command))) {
+    return 'commit'
+  }
+
+  return undefined
+}
+
+const VERBOS: Record<string, string> = {
+  Read: 'Leer',
+  Edit: 'Editar',
+  MultiEdit: 'Editar',
+  NotebookEdit: 'Editar',
+  Write: 'Escribir',
+}
+
+function etiquetaArchivo(verbo: string, e: Record<string, unknown>): string {
+  const ruta = texto(e.file_path) || texto(e.notebook_path) || texto(e.path)
+  return ruta ? `${verbo} ${nombreArchivo(ruta)}` : verbo
+}
+
+function etiquetaGenerica(nombre: string, e: Record<string, unknown>): string {
+  const d = texto(e.description) || texto(e.url) || texto(e.query) || texto(e.command)
+
+  const corto = nombreCorto(nombre)
+
+  return d ? `${corto} ${d.split('\n')[0] ?? ''}` : corto
+}
+
+// Lógica pura: evento tool.call -> etiqueta de una línea, máx. 35 caracteres.
+export function etiquetaHerramienta(e: Record<string, unknown>): string {
+  const nombre = texto(e.tool)
+  let t: string
+  if (esAgenteTool(nombre)) {
+    t = `${texto(e.subagent_type) || 'general-purpose'} · ${texto(e.description)}`
+  } else if (nombre === 'Bash') {
+    t = texto(e.description) || 'Ejecutar comando'
+  } else if (nombre === 'Grep' || nombre === 'Glob') {
+    t = `Buscar ${texto(e.pattern)}`.trim()
+  } else if (VERBOS[nombre]) {
+    t = etiquetaArchivo(VERBOS[nombre] ?? nombre, e)
+  } else {
+    t = etiquetaGenerica(nombre, e)
+  }
+
+  return recorta(t, MAX_ETIQUETA)
+}
+
+export function limiteCincoHoras(limites: unknown): number {
+  const f = lista(limites).find(
+    l => l !== null && typeof l === 'object' && (l as { kind?: unknown }).kind === 'five_hour',
+  ) as { percentUsed?: unknown } | undefined
+  return typeof f?.percentUsed === 'number' ? f.percentUsed : -1
+}
+
+async function leerRegistro($: any): Promise<string> {
+  const { size } = await $.fs.stat(REGISTRO)
+  const offset = Math.max(0, size - MAX_LECTURA)
+  const crudo: string = await $.fs.read(REGISTRO, { offset, length: MAX_LECTURA })
+  // Si se cortó por el principio, la primera línea puede estar a medias.
+  return offset > 0 ? crudo.slice(crudo.indexOf('\n') + 1) : crudo
+}
+
+async function refrescar($: any): Promise<void> {
+  try {
+    let raw = ''
+    try {
+      raw = await leerRegistro($)
+    } catch {
+      raw = ''
+    }
+    const sesion: string = await $.session.id()
+    const clave = `${sesion}\u0000${raw}`
+    if (clave === ultimoClave) return
+    ultimoClave = clave
+    const entradas = entradasDeSesion(raw, sesion)
+    await update($, vista, (v: Vista) => ({ ...v, entradas }))
+  } catch {
+    // nunca romper la sesión
+  }
+}
+
+// Ventana contra la que mide la app (rawMaxTokens, ya reducida por auto-compactación); si falta, la del modelo (window).
+// Sin rawMaxTokens válido se usa window; solo se aceptan números finitos y positivos.
+export function limiteCompactacion(ctx: any): number | undefined {
+  const ok = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x > 0
+  const raw = ctx?.breakdown?.rawMaxTokens
+  if (ok(raw)) return raw
+
+  return ok(ctx?.window) ? ctx.window : undefined
+}
+
+// Control de solapamiento de las consultas de uso: una en curso y, como mucho, una repetición pendiente.
+export type CtlUso = { enCurso: boolean; repetir: boolean }
+export const CTL_USO_INICIAL: CtlUso = { enCurso: false, repetir: false }
+
+// Llega una petición: se lanza solo si no hay otra en curso; si la hay, se anota repetir.
+export function pedirUso(c: CtlUso): { ctl: CtlUso; lanzar: boolean } {
+  if (c.enCurso) return { ctl: { enCurso: true, repetir: true }, lanzar: false }
+
+  return { ctl: { enCurso: true, repetir: false }, lanzar: true }
+}
+
+// Termina la consulta en curso: si hubo peticiones mientras tanto, se lanza una sola más.
+export function terminarUso(c: CtlUso): { ctl: CtlUso; lanzar: boolean } {
+  if (c.repetir) return { ctl: { enCurso: true, repetir: false }, lanzar: true }
+
+  return { ctl: { enCurso: false, repetir: false }, lanzar: false }
+}
+
+let ctlUso: CtlUso = CTL_USO_INICIAL
+// Si usage({ breakdown: 'summary' }) falla una vez, no se vuelve a intentar en la sesión.
+let sinResumenUso = false
+
+async function consultarUso($: any): Promise<void> {
+  try {
+    let u: any
+    if (sinResumenUso) {
+      u = await $.session.usage()
+    } else {
+      try {
+        u = await $.session.usage({ breakdown: 'summary' })
+      } catch {
+        sinResumenUso = true
+        u = await $.session.usage()
+      }
+    }
+    const tokens = typeof u?.context?.tokens === 'number' ? u.context.tokens : 0
+    const limite = limiteCincoHoras(u?.rateLimits)
+    const ventana = limiteCompactacion(u?.context)
+    await update($, vista, (v: Vista) => conConsumo(v, tokens, limite, ventana))
+  } catch {
+    // sin datos de uso: el panel sigue
+  }
+}
+
+// Sin solapar: una respuesta vieja no pisa a una nueva.
+async function actualizarUso($: any): Promise<void> {
+  const p = pedirUso(ctlUso)
+  ctlUso = p.ctl
+  if (!p.lanzar) return
+  let seguir = true
+  while (seguir) {
+    await consultarUso($)
+    const t = terminarUso(ctlUso)
+    ctlUso = t.ctl
+    seguir = t.lanzar
+  }
+}
+
+async function tic($: any): Promise<void> {
+  try {
+    await update($, vista, (x: Vista) => conTick(x, Date.now()))
+    await pararSiInactivo($)
+  } catch {
+    // nunca romper la sesión
+  }
+}
+
+function arrancarReloj($: any): void {
+  if (reloj) return
+  reloj = $.clock.every(1000, () => tic($))
+}
+
+// Cancela el reloj solo con el estado recién escrito (nunca con una lectura vieja).
+async function pararSiInactivo($: any): Promise<void> {
+  if (hayEnCurso(await read($, vista))) return
+  reloj?.cancel()
+  reloj = undefined
+  // Algo pudo empezar mientras se cancelaba: se vuelve a arrancar.
+  if (hayEnCurso(await read($, vista))) arrancarReloj($)
+}
+
+function arrancarRelojCache($: any): void {
+  if (relojCache) return
+  relojCache = $.clock.every(TIC_CACHE_MS, () => ticCache($))
+}
+
+// Redibuja la cuenta atrás, avisa una vez a los 5 min y se para al caducar.
+async function ticCache($: any): Promise<void> {
+  try {
+    const ms = Date.now()
+    const v = await read($, vista)
+    const avisar = debeAvisarCache(v, ms, minutosConfigurados())
+    await update($, vista, (x: Vista) => ({ ...x, tick: x.tick + 1, cacheAviso: avisar ? true : x.cacheAviso }))
+    if (avisar) {
+      try {
+        $.ui.toast('La caché caduca en 5 min')
+      } catch {
+        // sin toast: queda el color
+      }
+    }
+    // Se decide con el estado actual: una renovación en curso no se queda sin reloj.
+    if (debeCancelarRelojCache(await read($, vista), Date.now())) {
+      relojCache?.cancel()
+      relojCache = undefined
+      // Una renovación pudo llegar mientras se cancelaba: se vuelve a armar.
+      if (!debeCancelarRelojCache(await read($, vista), Date.now())) arrancarRelojCache($)
+    }
+  } catch {
+    // nunca romper la sesión
+  }
+}
+
+// Cada petición del agente principal renueva la caché.
+async function renovar($: any, f: (v: Vista) => Vista = v => v): Promise<void> {
+  const ms = Date.now()
+  const min = minutosConfigurados()
+  await cambiar($, v => renovarCache(f(v), ms, min))
+  arrancarRelojCache($)
+}
+
+async function cambiar($: any, f: (v: Vista) => Vista): Promise<void> {
+  try {
+    await update($, vista, f)
+    arrancarReloj($)
+    await pararSiInactivo($)
+  } catch {
+    // nunca bloquear al motor
+  }
+}
+
+const esDeSubagente = (e: unknown): boolean => !!(e as { agentId?: string }).agentId
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    try {
+      await $.command.register({
+        name: 'auditoria',
+        description: 'Abre el panel de auditoría de la sesión',
+      })
+      Promise.resolve($.ui.open({ id: PANEL, title: 'Auditoría' })).catch(() => {})
+      timer?.cancel()
+      reloj?.cancel()
+      reloj = undefined
+      relojCache?.cancel()
+      relojCache = undefined
+      const ini = cacheAlAbrir(await read($, vista), Date.now())
+      if (ini.rearmar === false && ini.vista.cacheFin === undefined) await update($, vista, (x: Vista) => cacheAlAbrir(x, Date.now()).vista)
+      if (ini.rearmar) arrancarRelojCache($)
+      timer = $.clock.every(5000, () => refrescar($))
+      void refrescar($)
+      void actualizarUso($)
+    } catch {
+      // sin panel, la sesión sigue igual
+    }
+
+    return next(e)
+  })
+
+  on('command.run', { command: 'auditoria' }, async $ => {
+    await $.ui.open({ id: PANEL, title: 'Auditoría' })
+
+    return { text: 'Panel de auditoría abierto.' }
+  })
+
+  on('turn.start', async ($, e, next) => {
+    if (!esDeSubagente(e)) {
+      const auto = esTurnoAutomatico(texto((e as { text?: unknown }).text))
+      void cambiar($, v => iniciarTurno(v, Date.now(), auto))
+    }
+
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    if (!esDeSubagente(e)) {
+      const ms = Date.now()
+      void renovar($, v => terminarTurno(v, ms))
+      void actualizarUso($)
+    }
+
+    return next(e)
+  })
+
+  on('turn.step', async function* ($, e, next) {
+    const r = yield* next(e)
+    if (!esDeSubagente(e)) {
+      void renovar($)
+      void actualizarUso($)
+    }
+
+    return r
+  })
+
+  on('tool.call', async ($, e, next) => {
+    const id =
+      texto((e as { tool_use_id?: unknown }).tool_use_id) || `t${Date.now()}-${Math.random()}`
+    const datos = e as unknown as Record<string, unknown>
+    const paso = pasoDeHerramienta(datos)
+    if (esInterna(texto(datos.tool))) return next(e)
+    const act: Activo = {
+      id,
+      etiqueta: etiquetaHerramienta(datos),
+      inicio: Date.now(),
+      agente: esAgente(datos),
+      sub: esDeSubagente(e),
+      paso: esDeSubagente(e) ? undefined : paso,
+    }
+    void cambiar($, v => iniciarHerramienta(v, act))
+    let asincrono = false
+    try {
+      const r = await next(e)
+      asincrono = act.agente === true && esLanzamientoAsync(r)
+      if (asincrono) void cambiar($, v => marcarAsync(v, id))
+
+      return r
+    } finally {
+      if (!asincrono) void cambiar($, v => terminarHerramienta(v, id, Date.now()))
+    }
+  })
+
+  on('agent.spawn', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      const agentId = (r as { agentId?: unknown }).agentId
+      if (typeof agentId === 'string' && e.tool_use_id) herramientaDeAgente.set(agentId, e.tool_use_id)
+    } catch {
+      // sin mapa: el informe se asocia por tipo
+    }
+
+    return r
+  })
+
+  on('agent.report', async ($, e, next) => {
+    try {
+      const agentId = (e as { agentId?: string }).agentId ?? ''
+      const tipo = (e as { subagentType?: string }).subagentType ?? ''
+      const idTool = herramientaDeAgente.get(agentId)
+      herramientaDeAgente.delete(agentId)
+      void cambiar($, v => {
+        const id = idAsyncDeInforme(v, idTool, tipo)
+
+        return id ? terminarHerramienta(v, id, Date.now()) : v
+      })
+    } catch {
+      // nunca bloquear al motor
+    }
+
+    return next(e)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANEL }, async ($, e) => {
+    const ui: any = $.ui.resolve(e)
+    const v = await read($, vista)
+    const filas = Math.max(3, ((e as any).viewport?.rows ?? 24) - 4)
+    const ms = Date.now()
+    if ((e as any).surface === 'desktop') return panelDesktop(ui, v, ms)
+    const lineas = armarLineas(v, ms)
+
+    return (
+      <ui.Box flexDirection="column">
+        {lineas.slice(0, filas).map(l => filaTexto(ui, l, false))}
+        {lineas.length > filas && <ui.Text dimColor>… (+{lineas.length - filas})</ui.Text>}
+      </ui.Box>
+    )
+  })
+}
+
+// Desktop: cabecera, flujo con filas ricas, aviso y actividad.
+function panelDesktop(ui: any, v: Vista, ms: number) {
+  return (
+    <ui.Box flexDirection="column" gap={1}>
+      {cabecera(ui, v, ms)}
+      <ui.Box flexDirection="column">
+        {filaTexto(ui, subtitulo('Flujo'), true)}
+        {filasFlujo(v).map(f => filaFlujo(ui, f))}
+      </ui.Box>
+      {avisoLineas(v).length > 0 && cajaAviso(ui, avisoLineas(v))}
+      {lineasActividad(v, ms).length > 0 && (
+        <ui.Box flexDirection="column">
+          {filaTexto(ui, subtitulo('Actividad'), true)}
+          {lineasActividad(v, ms).map(l => filaTexto(ui, l, true))}
+        </ui.Box>
+      )}
+    </ui.Box>
+  )
+}
+
+function cajaAviso(ui: any, lineas: string[]) {
+  return (
+    <ui.Box flexDirection="column" backgroundColor="diffRemovedDimmed" paddingX={1}>
+      {lineas.map(l => (
+        <ui.Text key={l} weight="medium">
+          {l}
+        </ui.Text>
+      ))}
+    </ui.Box>
+  )
+}
+
+function filaFlujo(ui: any, f: Fila) {
+  const pend = f.estado === 'pendiente' || f.estado === 'na'
+
+  return (
+    <ui.Box key={f.paso} flexDirection="column">
+      <ui.Box flexDirection="row" justifyContent="space-between">
+        <ui.Box flexDirection="row" gap={1}>
+          <ui.Text color={COLOR_FILA[f.estado]} dimColor={pend}>
+            {ICONO[f.estado]}
+          </ui.Text>
+          <ui.Text bold={f.estado === 'curso'} dimColor={pend}>
+            {f.estado === 'curso' ? `${f.paso}…` : f.paso}
+          </ui.Text>
+        </ui.Box>
+        {f.seg !== undefined && (
+          <ui.Text dimColor tabular>
+            {f.seg}s
+          </ui.Text>
+        )}
+      </ui.Box>
+      {f.motivo && (
+        <ui.Box paddingLeft={3}>
+          <ui.Text dimColor size="footnote">
+            {recorta(f.motivo, 80)}
+          </ui.Text>
+        </ui.Box>
+      )}
+    </ui.Box>
+  )
+}
+
+function filaTexto(ui: any, l: Linea, rico: boolean) {
+  // Fuera de desktop: sin size/weight, solo negrita.
+  const props = rico
+    ? { bold: l.titulo, size: l.size, weight: l.weight }
+    : { bold: l.titulo || l.weight === 'bold' }
+
+  return (
+    <ui.Text dimColor={l.tenue} color={l.color} {...props}>
+      {l.texto}
+    </ui.Text>
+  )
+}
+
+function cabecera(ui: any, v: Vista, ms: number) {
+  const c = datosCabecera(v, ms)
+
+  return (
+    <ui.Box flexDirection="row" gap={2}>
+      <ui.Svg
+        source={svgAnillo(c.pct, v.trabajando)}
+        alt={c.alt}
+        width={86}
+        height={86}
+        isInteractive
+      />
+      <ui.Box flexDirection="column">
+        <ui.Text weight="medium" color={v.trabajando ? 'success' : undefined} dimColor={!v.trabajando}>
+          {c.estado}
+        </ui.Text>
+        {c.tiempo !== '' && (
+          <ui.Text size="title" weight="bold" tabular>
+            {c.tiempo}
+          </ui.Text>
+        )}
+        {c.ultimo !== '' && (
+          <ui.Box flexDirection="column">
+            <ui.Text dimColor>{c.ultimo}</ui.Text>
+            <ui.Text dimColor size="footnote">
+              {c.tardo}
+            </ui.Text>
+          </ui.Box>
+        )}
+        {c.memoria && bloqueMemoria(ui, c.memoria)}
+        {c.cache && (
+          <ui.Box flexDirection="column">
+            <ui.Text color={c.cache.color} weight="medium">
+              {c.cache.texto}
+            </ui.Text>
+            {c.cache.detalle !== '' && (
+              <ui.Text dimColor size="footnote">
+                {c.cache.detalle}
+              </ui.Text>
+            )}
+          </ui.Box>
+        )}
+        {c.memoria?.aviso && avisoMemoria(ui, c.memoria)}
+      </ui.Box>
+    </ui.Box>
+  )
+}
+
+// Recuadro de aviso del chat largo: amarillo (aviso) o rojo (cambiar de chat).
+function avisoMemoria(ui: any, m: DatosMemoria) {
+  const rojo = m.nivel === 'cambio'
+
+  return (
+    <ui.Box backgroundColor={rojo ? '#fecaca' : '#fde68a'} paddingX={1}>
+      <ui.Text color={rojo ? '#7f1d1d' : '#5c4400'} size="footnote" weight="medium">
+        {m.aviso}
+      </ui.Text>
+    </ui.Box>
+  )
+}
+
+function bloqueMemoria(ui: any, m: DatosMemoria) {
+  return (
+    <ui.Box flexDirection="column">
+      <ui.Text dimColor size="footnote">
+        {m.titulo}
+      </ui.Text>
+      {m.pct !== undefined && <ui.Svg source={svgBarra(m.pct, m.color)} alt={`Memoria al ${m.pct}%`} width={120} height={6} />}
+      <ui.Text dimColor size="footnote">
+        {m.texto}
+      </ui.Text>
+    </ui.Box>
+  )
+}
+
+type Linea = {
+  texto: string
+  titulo?: boolean
+  tenue?: boolean
+  color?: string
+  size?: 'caption' | 'footnote' | 'body' | 'heading' | 'title'
+  weight?: 'regular' | 'medium' | 'semibold' | 'bold'
+}
+
+// Título pequeño y atenuado: no compite con la cabecera ni la línea de tiempo.
+const subtitulo = (t: string): Linea => ({ texto: t, tenue: true, size: 'caption' })
+
+// ---- Cabecera (anillo) ----
+
+const VERDE = '#3fb950'
+const AMARILLO = '#d29922'
+const ROJO = '#f85149'
+// Azul de "trabajando": el mismo del arco que gira en el anillo.
+const AZUL = '#58a6ff'
+const RADIO = 34
+const CIRC = 2 * Math.PI * RADIO
+
+// Color del arco del anillo según el % del límite de 5 h.
+export function colorAnillo(pct: number): string {
+  if (pct >= 90) return ROJO
+  if (pct >= 80) return AMARILLO
+
+  return VERDE
+}
+
+function arcoLimite(pct: number): string {
+  const largo = (CIRC * Math.min(100, Math.max(0, pct))) / 100
+
+  return (
+    `<circle cx="43" cy="43" r="${RADIO}" fill="none" stroke="${colorAnillo(pct)}" stroke-width="7" ` +
+    `stroke-linecap="round" stroke-dasharray="${largo.toFixed(1)} ${CIRC.toFixed(1)}" ` +
+    `transform="rotate(-90 43 43)"/>`
+  )
+}
+
+const ARCO_GIRO =
+  '<circle cx="43" cy="43" r="24" fill="none" stroke="' + AZUL + '" stroke-width="3" ' +
+  'stroke-linecap="round" stroke-dasharray="30 121">' +
+  '<animateTransform attributeName="transform" type="rotate" from="0 43 43" to="360 43 43" ' +
+  'dur="1.2s" repeatCount="indefinite"/></circle>'
+
+// pct < 0: sin dato de 5 h (anillo gris con "—").
+export function svgAnillo(pct: number, trabajando: boolean): string {
+  const hay = pct >= 0
+  const centro = hay ? `${Math.round(pct)}%` : '—'
+
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="86" height="86" viewBox="0 0 86 86">' +
+    `<circle cx="43" cy="43" r="${RADIO}" fill="none" stroke="#8b949e" stroke-opacity="0.3" stroke-width="7"/>` +
+    (hay ? arcoLimite(pct) : '') +
+    (trabajando ? ARCO_GIRO : '') +
+    `<text x="43" y="48" text-anchor="middle" font-size="15" font-weight="600" fill="#8b949e">${centro}</text>` +
+    '</svg>'
+  )
+}
+
+// Barra de progreso horizontal de 120x6.
+export function svgBarra(pct: number, color: string = colorAnillo(pct)): string {
+  const ancho = (120 * Math.min(100, Math.max(0, pct))) / 100
+
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="6" viewBox="0 0 120 6">' +
+    '<rect width="120" height="6" rx="3" fill="#8b949e" fill-opacity="0.3"/>' +
+    `<rect width="${ancho.toFixed(1)}" height="6" rx="3" fill="${color}"/>` +
+    '</svg>'
+  )
+}
+
+export function datosCabecera(
+  v: Vista,
+  ms: number,
+): {
+  estado: string
+  tiempo: string
+  ultimo: string
+  tardo: string
+  memoria?: DatosMemoria
+  cache?: DatosCache
+  pct: number
+  alt: string
+} {
+  const pct = v.limite5h >= 0 ? Math.round(v.limite5h) : -1
+  const estado = v.trabajando ? 'Trabajando' : v.activos.length > 0 ? 'Agentes en curso' : 'En espera'
+  const tiempo = v.trabajando ? mmss(ms - v.turnoInicio) : ''
+  const hayUltimo = !v.trabajando && v.ultimoMs > 0 && !!v.ultimoFin
+  const ultimo = hayUltimo ? `Última respuesta: ${horaLocal(v.ultimoFin ?? 0)}` : ''
+  const tardo = hayUltimo ? `tardó ${duracionLarga(v.ultimoMs)}` : ''
+  const lim = pct >= 0 ? `límite de 5 horas al ${pct}%` : 'límite de 5 horas sin dato'
+
+  return { estado, tiempo, ultimo, tardo, memoria: datosMemoria(v), cache: datosCache(v, ms), pct, alt: `${estado}, ${lim}` }
+}
+
+// ---- Texto (terminal) ----
+
+export function lineasEstado(v: Vista, ms: number): Linea[] {
+  if (!v.trabajando && v.activos.length > 0) {
+    const punto = v.tick % 2 === 0 ? '●' : '○'
+
+    return [{ texto: `${punto} Agentes en curso (${v.activos.length})`, titulo: true, color: 'green' }]
+  }
+  if (!v.trabajando) {
+    return [{ texto: '⚪ En espera', titulo: true, tenue: true }]
+  }
+  const punto = v.tick % 2 === 0 ? '●' : '○'
+
+  return [
+    { texto: `${punto} Trabajando · ${mmss(ms - v.turnoInicio)}`, titulo: true, color: 'green' },
+  ]
+}
+
+// Umbrales del texto: normal <80, amarillo 80–90, rojo ≥90.
+export function colorLimite(pct: number): string | undefined {
+  if (pct >= 90) return 'red'
+  if (pct >= 80) return 'yellow'
+
+  return undefined
+}
+
+export function barra(pct: number, ancho = 10): string {
+  const llenos = Math.min(ancho, Math.max(0, Math.round((pct / 100) * ancho)))
+
+  return `${'█'.repeat(llenos)}${'░'.repeat(ancho - llenos)}`
+}
+
+export function lineasConsumo(v: Vista): Linea[] {
+  const sal: Linea[] = []
+  const ahora = Date.now()
+  const resumen = lineaResumen(v, ahora)
+  if (resumen !== '') sal.push({ texto: resumen, color: datosCache(v, ahora)?.caducada ? 'red' : undefined })
+  if (v.limite5h >= 0) {
+    const pct = Math.round(v.limite5h)
+    sal.push({ texto: `Límite 5 h ${barra(pct)} ${pct}%`, color: colorLimite(pct) })
+  }
+
+  return sal.length > 0 ? [subtitulo('Consumo'), ...sal] : []
+}
+
+// ---- Línea de tiempo ----
+
+const sangria = (sub?: boolean): string => (sub ? '  ' : '')
+
+function lineaHecho(h: Hecho): Linea {
+  return {
+    texto: `${sangria(h.sub)}✓ ${h.etiqueta} · ${h.seg}s`,
+    tenue: true,
+    weight: h.agente ? 'bold' : undefined,
+  }
+}
+
+function lineaActivo(a: Activo, ms: number): Linea {
+  return {
+    texto: `${sangria(a.sub)}● ${a.etiqueta} · ${seg(ms - a.inicio)}s`,
+    color: AZUL,
+    weight: a.agente ? 'bold' : 'medium',
+  }
+}
+
+// Últimas 3 líneas de actividad del turno (hechos viejos arriba, en curso abajo).
+export function lineasActividad(v: Vista, ms: number): Linea[] {
+  const origen = v.hechos.length > 0 || v.activos.length > 0 ? v.hechos : (v.previos ?? [])
+  const hechos = origen.slice(0, MAX_HECHOS).reverse().map(lineaHecho)
+  const vivos = v.activos.map(a => lineaActivo(a, ms))
+
+  return [...hechos, ...vivos].slice(-MAX_ACTIVIDAD).map(l => ({ ...l, tenue: true, size: 'footnote' as const }))
+}
+
+// ---- Flujo ----
+
+export type EstadoFila = 'pendiente' | 'na' | 'curso' | 'ok' | 'omitido' | 'falta'
+export type Fila = { paso: string; estado: EstadoFila; seg?: number; motivo?: string }
+
+const ICONO: Record<EstadoFila, string> = {
+  pendiente: '○',
+  na: '—',
+  curso: '◌',
+  ok: '✓',
+  omitido: '⚠',
+  falta: '✗',
+}
+const COLOR_FILA: Record<EstadoFila, string | undefined> = {
+  pendiente: undefined,
+  na: undefined,
+  curso: AZUL,
+  ok: 'success',
+  omitido: 'warning',
+  falta: 'error',
+}
+
+function filaDeRegistro(paso: string, r: Paso, seg: number | undefined): Fila {
+  if (r.estado === 'ok') return { paso, estado: 'ok', seg }
+  if (r.estado === 'omitido') return { paso, estado: 'omitido', motivo: r.motivo }
+  if (r.estado === 'falta') return { paso, estado: 'falta', motivo: r.motivo }
+  if (r.estado === 'na') return { paso, estado: 'na' }
+
+  return { paso, estado: 'pendiente' }
+}
+
+// Última entrada del registro que pertenece al último turno (ts >= inicio); sin inicio conocido, la última.
+export function entradaDelTurno(v: Vista): Entrada | undefined {
+  const ult = v.entradas.at(-1)
+  if (!ult || v.ultimoInicio <= 0) return ult
+  const t = Date.parse(ult.ts)
+
+  return Number.isNaN(t) || t >= v.ultimoInicio ? ult : undefined
+}
+
+function filaDe(v: Vista, paso: string, ult: Entrada | undefined): Fila {
+  if (v.activos.some(a => a.paso === paso)) return { paso, estado: 'curso' }
+  const seg = v.flujo.find(f => f.paso === paso)?.seg
+  const r = ult?.pasos.find(x => x.paso === paso)
+  // Un paso que el panel vio terminar manda sobre un "falta"/pendiente del auditor.
+  if (r && !(seg !== undefined && (r.estado === 'falta' || r.estado === 'pendiente' || r.estado === 'na'))) return filaDeRegistro(paso, r, seg)
+
+  return seg !== undefined ? { paso, estado: 'ok', seg } : { paso, estado: 'pendiente' }
+}
+
+// Siempre las 6 filas. En turno: estado en vivo; terminado: lo que dice el auditor.
+export function filasFlujo(v: Vista): Fila[] {
+  const ult = v.trabajando ? undefined : entradaDelTurno(v)
+
+  return PASOS.map(p => filaDe(v, p, ult))
+}
+
+// Aviso: solo si el auditor marcó algún paso como falta.
+export function avisoLineas(v: Vista): string[] {
+  const ult = v.trabajando ? undefined : entradaDelTurno(v)
+  const faltan = (ult?.pasos ?? []).filter(p => p.estado === 'falta').map(p => p.paso)
+  if (!ult || faltan.length === 0) return []
+  const sal = [`✗ Falta ${faltan.join(', ')} · ${ult.avisado ? 'avisado al líder' : 'sin avisar'}`]
+  if (ult.bloqueos.length > 0) sal.push(`⚠ ${ult.bloqueos.length} acción(es) bloqueada(s) por hooks`)
+
+  return sal
+}
+
+function lineaFlujo(f: Fila): Linea[] {
+  const seg = f.seg !== undefined ? ` · ${f.seg}s` : ''
+  const nombre = f.estado === 'curso' ? `${f.paso}…` : f.paso
+  const sal: Linea[] = [
+    { texto: `${ICONO[f.estado]} ${nombre}${seg}`, color: COLOR_FILA[f.estado], tenue: f.estado === 'pendiente' || f.estado === 'na', weight: f.estado === 'curso' ? 'bold' : undefined },
+  ]
+  if (f.motivo) sal.push({ texto: `   ${recorta(f.motivo, 80)}`, tenue: true })
+
+  return sal
+}
+
+// Cuerpo en texto (terminal): flujo, aviso y actividad.
+export function armarCuerpo(v: Vista, ms: number = Date.now()): Linea[] {
+  const aviso = avisoLineas(v).map((t): Linea => ({ texto: t, color: 'error' }))
+  const act = lineasActividad(v, ms)
+
+  return [
+    subtitulo('Flujo'),
+    ...filasFlujo(v).flatMap(lineaFlujo),
+    ...aviso,
+    ...(act.length > 0 ? [subtitulo('Actividad'), ...act] : []),
+  ]
+}
+
+// Lógica pura: vista -> líneas en texto (terminal; el corte lo hace quien dibuja).
+export function armarLineas(v: Vista, ms: number = Date.now()): Linea[] {
+  return [...lineasEstado(v, ms), ...lineasConsumo(v), ...armarCuerpo(v, ms)]
+}

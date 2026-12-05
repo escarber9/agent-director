@@ -1,0 +1,18 @@
+$ErrorActionPreference = 'Continue'
+$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'flujo-director'
+$hook = Join-Path $plug 'hooks\no-reanudar.ps1'
+$script:n = 0; $script:tot = 0
+function T($nombre, $json, $esperado) {
+  $null = ($json | powershell -NoProfile -ExecutionPolicy Bypass -File $hook)
+  $code = $LASTEXITCODE
+  $script:tot++; $ok = ($code -eq $esperado); if ($ok) { $script:n++ }
+  "{0}: {1} (exit {2})" -f $nombre, $(if ($ok) { 'OK' } else { 'FALLA' }), $code
+}
+function J($tool, $to) { @{ tool_name = $tool; tool_input = @{ to = $to; message = 'x' } } | ConvertTo-Json -Compress }
+T 'id de agente' (J 'SendMessage' 'a851f4fcc431fc248') 2
+T 'local_abc' (J 'SendMessage' 'local_abc') 0
+T 'nombre normal' (J 'SendMessage' 'revisor') 0
+T 'otra herramienta' (J 'Agent' 'a851f4fcc431fc248') 0
+T 'JSON vacio' '' 0
+T 'JSON invalido' '{no es json' 0
+"RESULTADO: $script:n/$script:tot"

@@ -1,0 +1,12 @@
+{
+  "name": "flujo-director",
+  "owner": { "name": "flujo-director contributors" },
+  "metadata": { "description": "Marketplace del plugin flujo-director: director que delega, auditor de pasos, guardia y panel." },
+  "plugins": [
+    {
+      "name": "flujo-director",
+      "source": "./plugins/flujo-director",
+      "description": "Flujo con un director que delega en agentes, auditor de pasos, guardia de lecturas/escrituras y panel de auditoria."
+    }
+  ]
+}

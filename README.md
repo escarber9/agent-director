@@ -1,0 +1,94 @@
+# flujo-director
+
+**English summary.** A Claude Code plugin (marketplace included) for Windows + PowerShell 5.1. A strong "director" model plans and decides, and delegates work to four agents (Explore reads, implementer writes, tester runs, reviewer reviews). Hooks add an end-of-turn auditor that requires the expected steps (tester/reviewer/commit...), a guard that limits oversized reads and writes, a block on resuming subagents, and a side panel that shows the audit. Install: `claude plugin marketplace add <user>/flujo-director`, then `claude plugin install flujo-director@flujo-director`. Windows only; the panel uses mod APIs that may change.
+
+## Qué es
+
+Un plugin de Claude Code para trabajar con un flujo de "director":
+
+- **Director + agentes**: el modelo grande planea, decide y aprueba; delega en `Explore` (lee), `implementer` (escribe), `tester` (prueba) y `reviewer` (revisa).
+- **Auditor** (`auditoria.ps1`, hook `Stop`): al terminar cada turno revisa que se hayan hecho los pasos esperados (agentes usados, pruebas, revisión, commit) y bloquea una vez para avisar si falta alguno. Escribe un registro que lee el panel.
+- **Guardia** (`guardia.ps1`, `alarma-lectura.ps1`, hooks `PreToolUse`): avisa o bloquea cuando el director lee archivos grandes o escribe/edita demasiado en vez de delegar.
+- **No reanudar** (`no-reanudar.ps1`): bloquea `SendMessage` a agentes ya creados (arrastran toda su historia); se lanza uno nuevo.
+- **Panel**: un panel lateral con el estado del flujo, agentes activos, avisos, contexto y caché.
+- **Skill `guardar-progreso`**: guarda el avance en `PLAN.md` y `PROGRESO.md` para retomar en otra sesión.
+
+## Requisitos
+
+- Windows con PowerShell 5.1 (`powershell`).
+- Claude Code (CLI) o la app de escritorio. El panel necesita una versión con soporte de mods.
+- `git` en el PATH (el auditor comprueba cambios sin commit).
+
+## Instalación
+
+```
+claude plugin marketplace add <usuario>/flujo-director
+claude plugin install flujo-director@flujo-director
+```
+
+En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `<usuario>/flujo-director`, y después Add plugin.
+
+## Variables AUDIT_*
+
+Se definen como variables de entorno (por ejemplo en `env` de `settings.json`). Valores por defecto:
+
+| Variable | Defecto | Efecto |
+| --- | --- | --- |
+| `AUDIT_LECTURA_KB` | 15 | Tamaño (KB) desde el que una lectura directa del líder se avisa/bloquea |
+| `AUDIT_LECTURA_LINEAS` | 200 | Líneas desde las que una lectura se avisa/bloquea |
+| `AUDIT_MAX_LECTURAS` | 5 | Lecturas directas permitidas por turno |
+| `AUDIT_MAX_LINEAS` | 10 | Líneas máximas escritas por el líder en una escritura |
+| `AUDIT_MAX_EDIT` | 4 | Ediciones directas permitidas por turno |
+| `AUDIT_MAX_CMD` | 6 | Comandos directos permitidos por turno |
+| `AUDIT_ESPERA_MS` | 3000 | Espera (ms) del auditor a que el transcript esté completo |
+| `AUDIT_CACHE_MIN` | 60 | Minutos de vida de la caché de prompts (aviso del panel) |
+| `AUDIT_CTX_AVISO` | 80 | % de contexto para el aviso (amarillo) |
+| `AUDIT_CTX_CAMBIO` | 90 | % de contexto para el cambio de sesión (rojo) |
+
+Opcionales: `AUDIT_REGISTRO` (ruta del registro), `AUDIT_RESPALDO` (carpeta de respaldo de configuración; sin ella el aviso de respaldo queda apagado).
+
+El registro del auditor se guarda en `%CLAUDE_CONFIG_DIR%\auditoria\registro.jsonl` (o `%USERPROFILE%\.claude\auditoria\registro.jsonl`); el panel lo lee de la misma ruta.
+
+## Reglas sugeridas para tu CLAUDE.md
+
+```markdown
+# Flujo de trabajo
+- El director (modelo grande) planea, decide y aprueba. Delegar: `Explore` lee, `implementer` escribe, `tester` prueba, `reviewer` revisa. Intervenir directo solo en cambios mínimos.
+- Lanzar siempre un agente nuevo con un pedido corto (qué archivos, qué cambiar, informe breve); no reanudar uno anterior con SendMessage.
+- Si se cambió código y no se usó `tester` o `reviewer`, escribir una línea `Sin tester: <razón>` / `Sin reviewer: <razón>`.
+- Pedir informes cortos a los agentes; no leer código ni salidas largas en el contexto del director.
+- Leer código existente o archivos largos: con `Explore`, no directo (salvo archivos de pocas líneas).
+- Investigar en internet o revisar páginas web: delegarlo a un agente con informe corto y fuentes.
+- Archivos pesados que no están en git: copiarlos a `respaldos/` con fecha y hora antes de modificarlos; `respaldos/` va en `.gitignore`.
+- Trabajos largos: `PLAN.md` (fases) + `PROGRESO.md` (fase actual), una fase por sesión.
+- Git: si el proyecto no tiene git, `git init` con un `.gitignore` adecuado. Al terminar cada tarea que cambie archivos, commit con mensaje claro. No hacer push sin que se pida.
+- Calidad: linter con límite de complejidad y un hook que lo corra al editar; un hook Stop que corra pruebas y linter y falle si no pasan.
+- Al proponer una solución: comparar la opción fácil y la sólida, y recomendar una. Lo que debe cumplirse siempre va en un hook o una prueba.
+- Reglas nuevas del usuario ("a partir de ahora...") se guardan en el proyecto: como hook/prueba o en el CLAUDE.md del proyecto.
+- Responder corto y directo.
+```
+
+## Desinstalar
+
+```
+claude plugin uninstall flujo-director@flujo-director
+claude plugin marketplace remove flujo-director
+```
+
+El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; bórralo a mano si quieres.
+
+## Limitaciones
+
+- Solo Windows (hooks en PowerShell 5.1).
+- El panel usa APIs de mods de Claude Code que pueden cambiar entre versiones.
+- Los agentes `Explore`, `implementer`, `tester` y `reviewer` y los textos del auditor están en español.
+
+## Desarrollo
+
+- Pruebas de los hooks: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (auditoria, guardia, hook, no-reanudar).
+- Pruebas del panel: `cd plugins\flujo-director; claude plugin test .`
+- Validación: `claude plugin validate .` y `claude plugin validate plugins\flujo-director`.
+
+## Licencia
+
+MIT, ver `LICENSE`.
