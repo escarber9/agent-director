@@ -8,3 +8,5 @@ Plugin de Claude Code (Windows + PowerShell 5.1): director que delega en los age
 /plugin marketplace add escarber9/flujo-director
 /plugin install flujo-director@flujo-director
 ```
+
+Al instalar, la CLI puede mostrar `3 userConfig options not yet set`. No es un error: son opcionales (valores por defecto 60/80/90); se ajustan con `/config` o `/plugin configure flujo-director@flujo-director`.

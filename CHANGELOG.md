@@ -2,6 +2,11 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.1.1] - 2026-12-05
+
+### Cambiado
+- README: aviso de que `3 userConfig options not yet set` al instalar no es un error (opciones opcionales, 60/80/90).
+
 ## [0.1.0] - 2026-12-05
 
 ### Añadido
