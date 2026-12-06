@@ -2,6 +2,18 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.1.6] - 2026-12-05
+
+### Añadido
+- Opción `audit_guardia` (variable `AUDIT_GUARDIA`; 1 = activa por defecto, 0 = apagada): desactiva el bloqueo de pantalla/navegador del líder, los límites de escritura de código y el bloqueo de reanudar subagentes (`git push` sigue pidiendo aprobación).
+- `AUDIT_LECTURA_KB=0` apaga el bloqueo de lecturas grandes.
+- README: el panel y la pausa por límite de 5 h dependen de la app de escritorio; `-ExecutionPolicy Bypass`; el plugin está en español.
+
+### Cambiado
+- Los mensajes de bloqueo dicen "Regla del plugin flujo-director" (ya no "CLAUDE.md") e indican cómo desactivarlos.
+- `alarma-lectura.ps1` termina siempre con `exit 0` ante errores o JSON mal formado.
+- `.gitignore`: `.claude/settings.local.json` y `respaldos/`.
+
 ## [0.1.5] - 2026-12-05
 
 ### Añadido

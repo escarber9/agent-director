@@ -61,6 +61,13 @@ Se definen como variables de entorno (por ejemplo en `env` de `settings.json`). 
 
 Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan sin variables de entorno, como opciones del plugin (`userConfig` de `plugin.json`): ábrelas en `/config` (filas "Minutos de vida de la caché", "Aviso de chat largo (%)", "Cambiar de chat (%)") o en `settings.json` bajo `pluginConfigs["flujo-director"].options` con las claves `audit_cache_min`, `audit_ctx_aviso` y `audit_ctx_cambio`. También está `audit_limite_pausa` ("Pausa por límite de 5 h (%)"), que manda sobre la variable `AUDIT_LIMITE_PAUSA`. Si una opción se deja vacía, se usa la variable de entorno y, si tampoco está, el valor por defecto. El aviso debe ser menor que el cambio; si no, se usan los dos por defecto (80/90). Si el panel no refleja el cambio, abre un chat nuevo.
 
+Cómo apagar o ajustar los bloqueos:
+
+- `audit_guardia` (opción del plugin en `/config`, "Guardia del líder"; variable `AUDIT_GUARDIA`): 1 = activa (defecto), 0 = apagada. Apagada, el líder puede usar pantalla/navegador y escribir código sin límite de líneas, y se permite reanudar subagentes; `git push` sigue pidiendo aprobación. Para solo subir el límite de líneas, `AUDIT_MAX_LINEAS`.
+- Bloqueo de lecturas grandes (`alarma-lectura.ps1`): `AUDIT_LECTURA_KB=0` lo apaga; `AUDIT_LECTURA_KB` y `AUDIT_LECTURA_LINEAS` lo ajustan.
+- Pausa por límite de 5 h: `audit_limite_pausa` = 0.
+- Cada mensaje de bloqueo indica cuál es su opción.
+
 Opcionales:
 
 - `GUARDIA_MAX_LINEAS`: alias de `AUDIT_MAX_LINEAS` (defecto 10); si ambas existen, manda `AUDIT_MAX_LINEAS`.
@@ -112,7 +119,9 @@ El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; b�
 
 ## Limitaciones
 
-- Solo Windows (hooks en PowerShell 5.1).
+- El plugin está escrito en español (agentes, skill, mensajes, panel y documentación).
+- Solo Windows (hooks en PowerShell 5.1). Los hooks se lanzan con `-ExecutionPolicy Bypass`, así que la política de ejecución de PowerShell no los impide.
+- El panel y la pausa por el límite de 5 h dependen del panel/mods de la app de escritorio de Claude, que es quien escribe `limite.json`. En la CLI sin eso, esa función queda inactiva (no bloquea nada); el resto de hooks funciona igual.
 - El panel usa APIs de mods de Claude Code que pueden cambiar entre versiones.
 - El respaldo automático de la configuración (copia a otra carpeta) no está incluido; `AUDIT_RESPALDO` solo activa el aviso si una carpeta de respaldo propia está desactualizada.
 - Los agentes `flujo-director:Explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer` y los textos del auditor están en español.

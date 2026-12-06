@@ -5,3 +5,6 @@ auditoria/
 *.key
 lectura-log.txt
 __pycache__/
+
+.claude/settings.local.json
+respaldos/

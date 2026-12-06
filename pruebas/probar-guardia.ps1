@@ -57,6 +57,29 @@ T 'lider git commit -m multilinea con > b.py' 'Bash' @{ command = "git commit -m
 T 'lider Set-Content 12 lineas a .py' 'PowerShell' @{ command = "Set-Content x.py -Value @'`n$l12`n'@" } $false 'deny'
 T 'lider Set-Content y commit heredoc largo (no se mezclan)' 'Bash' @{ command = "Set-Content x.py 'a'; git commit -m `"`$(cat <<'EOF'`n$l12`nEOF`n)`"" } $false 'none'
 T 'lider tee-algo no es tee' 'Bash' @{ command = "tee-algo x.py <<'EOF'`n$l12`nEOF" } $false 'none'
+# mensajes: mencionan la opcion y no CLAUDE.md
+function M($nombre, $tool, $inp, $debe) {
+  $o = @{ tool_name = $tool; tool_input = $inp; cwd = $PSScriptRoot }
+  $out = ((($o | ConvertTo-Json -Depth 5 -Compress) | powershell -NoProfile -ExecutionPolicy Bypass -File $hook) -join '')
+  $script:tot++; $ok = ($out -match 'audit_guardia' -and $out -match 'AUDIT_GUARDIA' -and $out -notmatch 'CLAUDE\.md' -and $out -match 'plugin flujo-director')
+  if ($ok) { $script:n++ }
+  "{0}: {1}" -f $nombre, $(if ($ok) { 'OK' } else { 'FALLA' })
+}
+M 'mensaje pantalla' 'mcp__computer-use__screenshot' @{}
+M 'mensaje escritura' 'Write' @{ file_path = 'x.gd'; content = $l12 }
+$env:AUDIT_GUARDIA = '0'
+T 'guardia=0 pantalla' 'mcp__computer-use__screenshot' @{} $false 'none'
+T 'guardia=0 Write grande' 'Write' @{ file_path = 'x.gd'; content = $l12 } $false 'none'
+T 'guardia=0 heredoc grande' 'Bash' @{ command = $h12 } $false 'none'
+T 'guardia=0 git push sigue' 'Bash' @{ command = 'git push' } $false 'ask'
+$env:AUDIT_GUARDIA = $null
+$env:CLAUDE_PLUGIN_OPTION_AUDIT_GUARDIA = '0'
+T 'opcion plugin 0 pantalla' 'mcp__computer-use__screenshot' @{} $false 'none'
+$env:CLAUDE_PLUGIN_OPTION_AUDIT_GUARDIA = '1'
+$env:AUDIT_GUARDIA = '0'
+T 'opcion plugin 1 manda sobre variable' 'mcp__computer-use__screenshot' @{} $false 'deny'
+$env:AUDIT_GUARDIA = $null
+$env:CLAUDE_PLUGIN_OPTION_AUDIT_GUARDIA = $null
 $env:AUDIT_MAX_LINEAS = '2'
 T 'AUDIT_MAX_LINEAS=2 Write 3 lineas' 'Write' @{ file_path = 'x.gd'; content = $l3 } $false 'deny'
 Remove-Item Env:AUDIT_MAX_LINEAS

@@ -1,4 +1,4 @@
-# No reanudar (PreToolUse, SendMessage): bloquea SendMessage a ids de subagente (a + 16 hex);
+﻿# No reanudar (PreToolUse, SendMessage): bloquea SendMessage a ids de subagente (a + 16 hex);
 # reanudar arrastra toda la historia del agente. Cualquier otro caso pasa en silencio.
 $ErrorActionPreference = 'SilentlyContinue'
 try {
@@ -7,8 +7,11 @@ try {
   if (-not $raw) { exit 0 }
   $d = $raw | ConvertFrom-Json
   if ("$($d.tool_name)" -ne 'SendMessage') { exit 0 }
+  $opt = [Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_OPTION_AUDIT_GUARDIA')
+  if ($opt -notmatch '^\d+$') { $opt = [Environment]::GetEnvironmentVariable('AUDIT_GUARDIA') }
+  if ($opt -eq '0') { exit 0 }
   if ("$($d.tool_input.to)" -match '^a[0-9a-f]{16}$') {
-    [Console]::Error.WriteLine('Bloqueado: no reanudar agentes (arrastran toda su historia). Lanza uno nuevo con Agent y un pedido corto.')
+    [Console]::Error.WriteLine('Bloqueado por el plugin flujo-director: no reanudar agentes (arrastran toda su historia). Lanza uno nuevo con Agent y un pedido corto. Para desactivar este bloqueo: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0).')
     exit 2
   }
   exit 0
