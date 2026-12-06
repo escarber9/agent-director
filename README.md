@@ -4,21 +4,25 @@
 
 **English summary.** A Claude Code plugin (marketplace included) for Windows + PowerShell 5.1. A strong "director" model plans and decides, and delegates work to four agents (Explore reads, implementer writes, tester runs, reviewer reviews). Hooks add an end-of-turn auditor that requires the expected steps (tester/reviewer/commit...), a guard that limits oversized reads and writes, a block on resuming subagents, and a side panel that shows the audit. Install: `claude plugin marketplace add escarber9/flujo-director`, then `claude plugin install flujo-director@flujo-director`. Windows only; the panel uses mod APIs that may change.
 
-## Qué es
+## Qué trae y qué no
 
-Un plugin de Claude Code para trabajar con un flujo de "director":
+Un plugin de Claude Code para trabajar con un flujo de "director": un modelo capaz planea y decide, y delega en agentes.
 
-- **Director + agentes**: el modelo grande planea, decide y aprueba; delega en `flujo-director:Explore` (lee), `flujo-director:implementer` (escribe), `flujo-director:tester` (prueba) y `flujo-director:reviewer` (revisa).
-- **Auditor** (`auditoria.ps1`, hook `Stop`): al terminar cada turno revisa que se hayan hecho los pasos esperados (agentes usados, pruebas, revisión, commit) y bloquea una vez para avisar si falta alguno. Escribe un registro que lee el panel.
-- **Guardia** (`guardia.ps1`, `alarma-lectura.ps1`, hooks `PreToolUse`): avisa o bloquea cuando el director lee archivos grandes o escribe/edita demasiado en vez de delegar.
-- **No reanudar** (`no-reanudar.ps1`): bloquea `SendMessage` a agentes ya creados (arrastran toda su historia); se lanza uno nuevo.
-- **Pausa por límite** (`limite.ps1`, hook `PreToolUse`): cuando el uso del límite de 5 h pasa del umbral (defecto 90 %), bloquea todo salvo guardar el avance (`PLAN.md`/`PROGRESO.md`, git y la skill `guardar-progreso`) y avisa la hora de reinicio.
-- **Panel**: un panel lateral con el estado del flujo, agentes activos, avisos, contexto y caché.
-- **Skill `/flujo-director:guardar-progreso`**: guarda el avance en `PLAN.md` y `PROGRESO.md` para retomar en otra sesión.
+**Trae:**
+
+- **4 agentes con modelo fijo**: `flujo-director:Explore` (lee) y `flujo-director:tester` (prueba) en Haiku; `flujo-director:implementer` (escribe) y `flujo-director:reviewer` (revisa) en Sonnet. Para cambiarlos, edita `model:` en `agents\*.md`.
+- **Regla de director** al iniciar cada chat (`director.md`; opción `director_auto`).
+- **Guardia** (`guardia.ps1`, `alarma-lectura.ps1`; opción `audit_guardia`): avisa o bloquea lecturas grandes y escrituras excesivas del líder. **No reanudar** (`no-reanudar.ps1`): bloquea `SendMessage` a agentes ya creados.
+- **Auditor** (`auditoria.ps1`, hook `Stop`): al terminar cada turno revisa que se hicieron los pasos esperados y avisa una vez si falta alguno.
+- **Pausa por límite de 5 h** (`limite.ps1`) y **panel** lateral: requieren la app de escritorio de Claude.
+- **Skill `/flujo-director:guardar-progreso`**: guarda el avance en `PLAN.md` y `PROGRESO.md`.
+
+**No trae** (ponlo en tu propio CLAUDE.md si lo quieres; ver "Reglas sugeridas para tu CLAUDE.md"): commits automáticos, configurar linter y hooks por proyecto, respaldos de archivos pesados, revisión periódica del consumo y reglas de idioma.
 
 ## Requisitos
 
-- Windows con PowerShell 5.1 (`powershell`).
+- Windows con PowerShell 5.1 (`powershell`). Los textos del plugin están en español.
+- El líder es el modelo que elijas en la app; se recomienda el más capaz.
 - Claude Code (CLI) o la app de escritorio. El panel necesita una versión con soporte de mods.
 - `git` en el PATH (el auditor comprueba cambios sin commit).
 
@@ -36,7 +40,7 @@ Dentro de una sesión de Claude Code:
 /plugin install flujo-director@flujo-director
 ```
 
-Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: las cinco opciones son opcionales y, si no las tocas, valen 60/80/90/90/1 (caché en minutos, aviso de chat largo, cambio de chat, pausa por límite y regla de director automática). Se ajustan con `/config` o con `/plugin configure flujo-director@flujo-director`.
+Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: todas tienen valor por defecto y no hace falta configurarlas; si no las tocas, valen 60/80/90/90/1 (caché en minutos, aviso de chat largo, cambio de chat, pausa por límite y regla de director automática). Se ajustan con `/config` o con `/plugin configure flujo-director@flujo-director`.
 
 En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `escarber9/flujo-director`, y después Add plugin.
 

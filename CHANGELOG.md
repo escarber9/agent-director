@@ -2,6 +2,11 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.1.7] - 2026-12-05
+
+### Cambiado
+- README: sección "Qué trae y qué no" (agentes y modelos, qué incluye el plugin y qué debe poner el usuario en su CLAUDE.md), requisitos y aclaración de que las opciones sin configurar tienen valor por defecto.
+
 ## [0.1.6] - 2026-12-05
 
 ### Añadido
