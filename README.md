@@ -8,7 +8,7 @@
 
 Un plugin de Claude Code para trabajar con un flujo de "director":
 
-- **Director + agentes**: el modelo grande planea, decide y aprueba; delega en `flujo-director:explore` (lee), `flujo-director:implementer` (escribe), `flujo-director:tester` (prueba) y `flujo-director:reviewer` (revisa).
+- **Director + agentes**: el modelo grande planea, decide y aprueba; delega en `flujo-director:Explore` (lee), `flujo-director:implementer` (escribe), `flujo-director:tester` (prueba) y `flujo-director:reviewer` (revisa).
 - **Auditor** (`auditoria.ps1`, hook `Stop`): al terminar cada turno revisa que se hayan hecho los pasos esperados (agentes usados, pruebas, revisión, commit) y bloquea una vez para avisar si falta alguno. Escribe un registro que lee el panel.
 - **Guardia** (`guardia.ps1`, `alarma-lectura.ps1`, hooks `PreToolUse`): avisa o bloquea cuando el director lee archivos grandes o escribe/edita demasiado en vez de delegar.
 - **No reanudar** (`no-reanudar.ps1`): bloquea `SendMessage` a agentes ya creados (arrastran toda su historia); se lanza uno nuevo.
@@ -74,7 +74,7 @@ El registro del auditor se guarda en `%CLAUDE_CONFIG_DIR%\auditoria\registro.jso
 
 ## Nombres con espacio de nombres
 
-Al ser un plugin, los agentes se invocan como `flujo-director:explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer`, y la skill como `/flujo-director:guardar-progreso`. El auditor y el panel aceptan estos nombres (y los sin prefijo).
+Al ser un plugin, los agentes se invocan como `flujo-director:Explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer`, y la skill como `/flujo-director:guardar-progreso`. El auditor y el panel aceptan estos nombres (y los sin prefijo).
 
 ## Regla de director automática
 
@@ -86,11 +86,11 @@ Solo si quieres ajustarlas o ampliarlas; lo básico del director ya lo pone el p
 
 ```markdown
 # Flujo de trabajo
-- El director (modelo grande) planea, decide y aprueba. Delegar: `flujo-director:explore` lee, `flujo-director:implementer` escribe, `flujo-director:tester` prueba, `flujo-director:reviewer` revisa. Intervenir directo solo en cambios mínimos.
+- El director (modelo grande) planea, decide y aprueba. Delegar: `flujo-director:Explore` lee, `flujo-director:implementer` escribe, `flujo-director:tester` prueba, `flujo-director:reviewer` revisa. Intervenir directo solo en cambios mínimos.
 - Lanzar siempre un agente nuevo con un pedido corto (qué archivos, qué cambiar, informe breve); no reanudar uno anterior con SendMessage.
 - Si se cambió código y no se usó `tester` o `reviewer` (los agentes `flujo-director:tester` y `flujo-director:reviewer`), escribir una línea `Sin tester: <razón>` / `Sin reviewer: <razón>`.
 - Pedir informes cortos a los agentes; no leer código ni salidas largas en el contexto del director.
-- Leer código existente o archivos largos: con `flujo-director:explore`, no directo (salvo archivos de pocas líneas).
+- Leer código existente o archivos largos: con `flujo-director:Explore`, no directo (salvo archivos de pocas líneas).
 - Investigar en internet o revisar páginas web: delegarlo a un agente con informe corto y fuentes.
 - Archivos pesados que no están en git: copiarlos a `respaldos/` con fecha y hora antes de modificarlos; `respaldos/` va en `.gitignore`.
 - Trabajos largos: `PLAN.md` (fases) + `PROGRESO.md` (fase actual), una fase por sesión.
@@ -115,7 +115,7 @@ El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; b�
 - Solo Windows (hooks en PowerShell 5.1).
 - El panel usa APIs de mods de Claude Code que pueden cambiar entre versiones.
 - El respaldo automático de la configuración (copia a otra carpeta) no está incluido; `AUDIT_RESPALDO` solo activa el aviso si una carpeta de respaldo propia está desactualizada.
-- Los agentes `flujo-director:explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer` y los textos del auditor están en español.
+- Los agentes `flujo-director:Explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer` y los textos del auditor están en español.
 
 ## Desarrollo
 
