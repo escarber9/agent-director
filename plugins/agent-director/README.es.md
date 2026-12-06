@@ -19,4 +19,4 @@ Al reportar problemas, no incluyas rutas personales, tokens ni trozos de convers
 
 El plugin está en español e inglés; se elige con la opción `audit_idioma` (variable `AUDIT_IDIOMA`, `es`/`en`; automático según el idioma de Windows si no se fija). El panel y la pausa por límite de 5 h dependen del panel/mods de la app de escritorio (que escribe `limite.json`); en la CLI sin eso quedan inactivos. Los hooks usan `-ExecutionPolicy Bypass`, que cubre la política de ejecución de PowerShell. Para apagar la guardia del líder (pantalla/navegador, límite de líneas, no reanudar) pon la opción `audit_guardia` en 0 (o `AUDIT_GUARDIA=0`); el bloqueo de lecturas grandes se apaga con `AUDIT_LECTURA_KB=0`. Cada mensaje de bloqueo dice cómo ajustarlo.
 
-Reportar un problema: https://github.com/escarber9/agent-director/issues/new/choose
+https://github.com/escarber9/agent-director/issues/new/choosehttps://github.com/escarber9/agent-director/issues/new/choose

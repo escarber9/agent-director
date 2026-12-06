@@ -141,14 +141,12 @@ El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; b�
 - Validación: `claude plugin validate .` y `claude plugin validate plugins\agent-director`.
 - Lint de los .ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1` (PSScriptAnalyzer + complejidad; requiere `Install-Module PSScriptAnalyzer -Scope CurrentUser`).
 
-## Reportar problemas
-
-Abre una incidencia en el repositorio (o un aviso privado si es de seguridad, ver [SECURITY.md](SECURITY.md)). No incluyas rutas personales (por ejemplo `C:\Users\<tu usuario>`), tokens, claves ni trozos de conversaciones o transcripts; recórtalos o reemplázalos.
-
 ## Licencia
 
 MIT, ver `LICENSE`. Historial de cambios en [CHANGELOG.md](CHANGELOG.md); cómo reportar vulnerabilidades en [SECURITY.md](SECURITY.md).
 
 ## Reportar un problema
 
-Abre una incidencia: https://github.com/escarber9/agent-director/issues/new/choose. No incluyas datos personales (rutas, tokens, trozos de conversaciones); ver [SECURITY.md](SECURITY.md).
+¿Encontraste un problema? **[Reportar un problema](https://github.com/escarber9/agent-director/issues/new/choose)**
+
+No incluyas rutas personales (por ejemplo `C:\Users\<tu usuario>`), tokens, claves ni trozos de conversaciones; recórtalos o reemplázalos. Si es de seguridad, usa un aviso privado (ver [SECURITY.md](SECURITY.md)).
