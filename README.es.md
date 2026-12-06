@@ -1,6 +1,6 @@
-# flujo-director
+# agent-director
 
-[![CI](https://github.com/escarber9/flujo-director/actions/workflows/ci.yml/badge.svg)](https://github.com/escarber9/flujo-director/actions/workflows/ci.yml)
+[![CI](https://github.com/escarber9/agent-director/actions/workflows/ci.yml/badge.svg)](https://github.com/escarber9/agent-director/actions/workflows/ci.yml)
 
 **Español** | [English](README.md)
 
@@ -10,12 +10,12 @@ Un plugin de Claude Code para trabajar con un flujo de "director": un modelo cap
 
 **Trae:**
 
-- **4 agentes con modelo fijo**: `flujo-director:Explore` (lee) y `flujo-director:tester` (prueba) en Haiku; `flujo-director:implementer` (escribe) y `flujo-director:reviewer` (revisa) en Sonnet. Para cambiarlos, edita `model:` en `agents\*.md`.
+- **4 agentes con modelo fijo**: `agent-director:Explore` (lee) y `agent-director:tester` (prueba) en Haiku; `agent-director:implementer` (escribe) y `agent-director:reviewer` (revisa) en Sonnet. Para cambiarlos, edita `model:` en `agents\*.md`.
 - **Regla de director** al iniciar cada chat (`director.md`; opción `director_auto`).
 - **Guardia** (`guardia.ps1`, `alarma-lectura.ps1`; opción `audit_guardia`): avisa o bloquea lecturas grandes y escrituras excesivas del líder. **No reanudar** (`no-reanudar.ps1`): bloquea `SendMessage` a agentes ya creados.
 - **Auditor** (`auditoria.ps1`, hook `Stop`): al terminar cada turno revisa que se hicieron los pasos esperados y avisa una vez si falta alguno.
 - **Pausa por límite de 5 h** (`limite.ps1`) y **panel** lateral: requieren la app de escritorio de Claude.
-- **Skill `/flujo-director:guardar-progreso`**: guarda el avance en `PLAN.md` y `PROGRESO.md`.
+- **Skill `/agent-director:guardar-progreso`**: guarda el avance en `PLAN.md` y `PROGRESO.md`.
 
 **No trae** (ponlo en tu propio CLAUDE.md si lo quieres; ver "Reglas sugeridas para tu CLAUDE.md"): commits automáticos, configurar linter y hooks por proyecto, respaldos de archivos pesados, revisión periódica del consumo y reglas de idioma.
 
@@ -29,20 +29,20 @@ Un plugin de Claude Code para trabajar con un flujo de "director": un modelo cap
 ## Instalación
 
 ```
-claude plugin marketplace add escarber9/flujo-director
-claude plugin install flujo-director@flujo-director
+claude plugin marketplace add escarber9/agent-director
+claude plugin install agent-director@agent-director
 ```
 
 Dentro de una sesión de Claude Code:
 
 ```
-/plugin marketplace add escarber9/flujo-director
-/plugin install flujo-director@flujo-director
+/plugin marketplace add escarber9/agent-director
+/plugin install agent-director@agent-director
 ```
 
-Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: todas tienen valor por defecto y no hace falta configurarlas; si no las tocas, valen 60/80/90/90/1 (caché en minutos, aviso de chat largo, cambio de chat, pausa por límite y regla de director automática). Se ajustan con `/config` o con `/plugin configure flujo-director@flujo-director`.
+Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: todas tienen valor por defecto y no hace falta configurarlas; si no las tocas, valen 60/80/90/90/1 (caché en minutos, aviso de chat largo, cambio de chat, pausa por límite y regla de director automática). Se ajustan con `/config` o con `/plugin configure agent-director@agent-director`.
 
-En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `escarber9/flujo-director`, y después Add plugin.
+En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `escarber9/agent-director`, y después Add plugin.
 
 ## Idioma
 
@@ -68,7 +68,7 @@ Se definen como variables de entorno (por ejemplo en `env` de `settings.json`). 
 | `AUDIT_LIMITE_VIGENCIA_MIN` | 15 | Minutos de vigencia del estado del límite; si es más viejo, no se bloquea |
 | `AUDIT_IDIOMA` | auto | Idioma del plugin: `es` o `en` (automático según el idioma de Windows si no se fija) |
 
-Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan sin variables de entorno, como opciones del plugin (`userConfig` de `plugin.json`): ábrelas en `/config` (filas "Minutos de vida de la caché", "Aviso de chat largo (%)", "Cambiar de chat (%)") o en `settings.json` bajo `pluginConfigs["flujo-director"].options` con las claves `audit_cache_min`, `audit_ctx_aviso` y `audit_ctx_cambio`. También está `audit_limite_pausa` ("Pausa por límite de 5 h (%)"), que manda sobre la variable `AUDIT_LIMITE_PAUSA`. Si una opción se deja vacía, se usa la variable de entorno y, si tampoco está, el valor por defecto. El aviso debe ser menor que el cambio; si no, se usan los dos por defecto (80/90). Si el panel no refleja el cambio, abre un chat nuevo.
+Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan sin variables de entorno, como opciones del plugin (`userConfig` de `plugin.json`): ábrelas en `/config` (filas "Minutos de vida de la caché", "Aviso de chat largo (%)", "Cambiar de chat (%)") o en `settings.json` bajo `pluginConfigs["agent-director"].options` con las claves `audit_cache_min`, `audit_ctx_aviso` y `audit_ctx_cambio`. También está `audit_limite_pausa` ("Pausa por límite de 5 h (%)"), que manda sobre la variable `AUDIT_LIMITE_PAUSA`. Si una opción se deja vacía, se usa la variable de entorno y, si tampoco está, el valor por defecto. El aviso debe ser menor que el cambio; si no, se usan los dos por defecto (80/90). Si el panel no refleja el cambio, abre un chat nuevo.
 
 Cómo apagar o ajustar los bloqueos:
 
@@ -90,11 +90,11 @@ El registro del auditor se guarda en `%CLAUDE_CONFIG_DIR%\auditoria\registro.jso
 
 ## Nombres con espacio de nombres
 
-Al ser un plugin, los agentes se invocan como `flujo-director:Explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer`, y la skill como `/flujo-director:guardar-progreso`. El auditor y el panel aceptan estos nombres (y los sin prefijo).
+Al ser un plugin, los agentes se invocan como `agent-director:Explore`, `agent-director:implementer`, `agent-director:tester` y `agent-director:reviewer`, y la skill como `/agent-director:guardar-progreso`. El auditor y el panel aceptan estos nombres (y los sin prefijo).
 
 ## Regla de director automática
 
-Al empezar cada chat (y tras compactar), el hook `director.ps1` (SessionStart) le entrega al modelo principal la regla de director (`director.md` del plugin: delegar en los cuatro agentes, cambios pequeños directo, pedidos cortos). No tienes que copiar nada a tu CLAUDE.md. Para desactivarla, pon la opción `director_auto` en 0 en `/config` ("Regla de director automática") o en `settings.json` bajo `pluginConfigs["flujo-director"].options`, o define la variable `DIRECTOR_AUTO=0`. Si quieres más reglas propias, la siguiente sección es una sugerencia opcional.
+Al empezar cada chat (y tras compactar), el hook `director.ps1` (SessionStart) le entrega al modelo principal la regla de director (`director.md` del plugin: delegar en los cuatro agentes, cambios pequeños directo, pedidos cortos). No tienes que copiar nada a tu CLAUDE.md. Para desactivarla, pon la opción `director_auto` en 0 en `/config` ("Regla de director automática") o en `settings.json` bajo `pluginConfigs["agent-director"].options`, o define la variable `DIRECTOR_AUTO=0`. Si quieres más reglas propias, la siguiente sección es una sugerencia opcional.
 
 ## Reglas sugeridas para tu CLAUDE.md (opcional)
 
@@ -102,11 +102,11 @@ Solo si quieres ajustarlas o ampliarlas; lo básico del director ya lo pone el p
 
 ```markdown
 # Flujo de trabajo
-- El director (modelo grande) planea, decide y aprueba. Delegar: `flujo-director:Explore` lee, `flujo-director:implementer` escribe, `flujo-director:tester` prueba, `flujo-director:reviewer` revisa. Intervenir directo solo en cambios mínimos.
+- El director (modelo grande) planea, decide y aprueba. Delegar: `agent-director:Explore` lee, `agent-director:implementer` escribe, `agent-director:tester` prueba, `agent-director:reviewer` revisa. Intervenir directo solo en cambios mínimos.
 - Lanzar siempre un agente nuevo con un pedido corto (qué archivos, qué cambiar, informe breve); no reanudar uno anterior con SendMessage.
-- Si se cambió código y no se usó `tester` o `reviewer` (los agentes `flujo-director:tester` y `flujo-director:reviewer`), escribir una línea `Sin tester: <razón>` / `Sin reviewer: <razón>`.
+- Si se cambió código y no se usó `tester` o `reviewer` (los agentes `agent-director:tester` y `agent-director:reviewer`), escribir una línea `Sin tester: <razón>` / `Sin reviewer: <razón>`.
 - Pedir informes cortos a los agentes; no leer código ni salidas largas en el contexto del director.
-- Leer código existente o archivos largos: con `flujo-director:Explore`, no directo (salvo archivos de pocas líneas).
+- Leer código existente o archivos largos: con `agent-director:Explore`, no directo (salvo archivos de pocas líneas).
 - Investigar en internet o revisar páginas web: delegarlo a un agente con informe corto y fuentes.
 - Archivos pesados que no están en git: copiarlos a `respaldos/` con fecha y hora antes de modificarlos; `respaldos/` va en `.gitignore`.
 - Trabajos largos: `PLAN.md` (fases) + `PROGRESO.md` (fase actual), una fase por sesión.
@@ -120,8 +120,8 @@ Solo si quieres ajustarlas o ampliarlas; lo básico del director ya lo pone el p
 ## Desinstalar
 
 ```
-claude plugin uninstall flujo-director@flujo-director
-claude plugin marketplace remove flujo-director
+claude plugin uninstall agent-director@agent-director
+claude plugin marketplace remove agent-director
 ```
 
 El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; bórralo a mano si quieres.
@@ -137,8 +137,8 @@ El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; b�
 ## Desarrollo
 
 - Pruebas de los hooks: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (auditoria, director, guardia, hook, limite, no-reanudar, version).
-- Pruebas del panel: `cd plugins\flujo-director; claude plugin test .`
-- Validación: `claude plugin validate .` y `claude plugin validate plugins\flujo-director`.
+- Pruebas del panel: `cd plugins\agent-director; claude plugin test .`
+- Validación: `claude plugin validate .` y `claude plugin validate plugins\agent-director`.
 - Lint de los .ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1` (PSScriptAnalyzer + complejidad; requiere `Install-Module PSScriptAnalyzer -Scope CurrentUser`).
 
 ## Reportar problemas

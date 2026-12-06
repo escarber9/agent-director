@@ -10,7 +10,7 @@ export type Idioma = 'es' | 'en'
 const TEXTOS: Record<Idioma, Record<string, string>> = {
   es: {
     avisoAmarillo: '⚠ Chat largo: al terminar esta tarea, guarda el progreso y abre uno nuevo',
-    avisoRojo: '→ Cambia de chat ya: escribe /flujo-director:guardar-progreso y luego "continúa" en uno nuevo',
+    avisoRojo: '→ Cambia de chat ya: escribe /agent-director:guardar-progreso y luego "continúa" en uno nuevo',
     am: ' a. m.',
     pm: ' p. m.',
     cacheCaducada: 'Caché caducada',
@@ -52,7 +52,7 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
   },
   en: {
     avisoAmarillo: '⚠ Long chat: when this task is done, save progress and open a new one',
-    avisoRojo: '→ Switch chats now: type /flujo-director:guardar-progreso and then "continue" in a new one',
+    avisoRojo: '→ Switch chats now: type /agent-director:guardar-progreso and then "continue" in a new one',
     am: ' AM',
     pm: ' PM',
     cacheCaducada: 'Cache expired',
@@ -180,7 +180,7 @@ const VACIO: Vista = {
   tick: 0,
 }
 
-const vista = atom({ plugin: 'flujo-director', key: 'vista' } as const, VACIO, {
+const vista = atom({ plugin: 'agent-director', key: 'vista' } as const, VACIO, {
   shape: 'vista-7',
 })
 
@@ -593,7 +593,7 @@ export const esAgente = (e: Record<string, unknown>): boolean => esAgenteTool(te
 
 export const PASOS = ['Explore', 'implementer', 'tester', 'reviewer', 'commit']
 
-// Quita el espacio de nombres de plugin ("flujo-director:tester" -> "tester").
+// Quita el espacio de nombres de plugin ("agent-director:tester" -> "tester").
 export function tipoAgente(v: unknown): string {
   return texto(v).replace(/^[^:]+:/, '')
 }

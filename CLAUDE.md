@@ -1,9 +1,9 @@
-# flujo-director
+# agent-director
 
 Plugin y marketplace de Claude Code (Windows, PowerShell 5.1).
 
 - `.claude-plugin/marketplace.json`: marketplace.
-- `plugins/flujo-director/`: el plugin (`agents/`, `hooks/` con scripts .ps1 y panel .tsx, `skills/`, `.claude-plugin/plugin.json`).
+- `plugins/agent-director/`: el plugin (`agents/`, `hooks/` con scripts .ps1 y panel .tsx, `skills/`, `.claude-plugin/plugin.json`).
 - `pruebas/`: pruebas de los hooks y de la versión.
 - `herramientas/`: lint (`lint.ps1`, `complejidad.ps1`) y scripts de los hooks de proyecto de `.claude/settings.json`; el plugin NO los usa.
 - `CHANGELOG.md`, `SECURITY.md`, `.github/workflows/ci.yml`.
@@ -11,8 +11,8 @@ Plugin y marketplace de Claude Code (Windows, PowerShell 5.1).
 ## Comandos
 
 - Pruebas: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (cada una imprime `RESULTADO: n/n`).
-- Panel: `cd plugins\flujo-director; claude plugin test .`
-- Validación: `claude plugin validate .` y `claude plugin validate plugins\flujo-director`.
+- Panel: `cd plugins\agent-director; claude plugin test .`
+- Validación: `claude plugin validate .` y `claude plugin validate plugins\agent-director`.
 - Lint: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1 [-Ruta archivo]` (PSScriptAnalyzer con `PSScriptAnalyzerSettings.psd1` + complejidad; límite `LINT_MAX_COMPLEJIDAD`, por defecto 15; excluye `pruebas/probar-*.ps1` de la complejidad porque son scripts lineales largos de casos, pero sí pasan por PSScriptAnalyzer). Requiere `Install-Module PSScriptAnalyzer -Scope CurrentUser`; si falta, avisa y sigue con la complejidad (con `LINT_EXIGIR=1` falla; el CI lo pone).
 
 ## Reglas y descartes
