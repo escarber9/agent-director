@@ -119,10 +119,23 @@ function Test-PermitidoEnPausa($d) {
   return $false
 }
 
+$script:Msg = @{
+  es = @{
+    pausa = 'Límite de 5 h al {0}% (umbral {1}%). Guarda el progreso en PLAN.md/PROGRESO.md, haz commit y para.'
+    reinicio = ' Se reinicia a las {0}.'
+    retomar = " Si quieres retomar solo, propón al usuario una tarea programada a esa hora que diga 'continúa' (no la crees sin su permiso)."
+  }
+  en = @{
+    pausa = '5-hour limit at {0}% (threshold {1}%). Save progress in PLAN.md/PROGRESO.md, commit and stop.'
+    reinicio = ' It resets at {0}.'
+    retomar = " If you want to resume on your own, propose to the user a scheduled task at that time that says 'continue' (do not create it without their permission)."
+  }
+}
+
 function Get-MensajePausa([double]$pct, [int]$umbral, $rei) {
-  $m = "Límite de 5 h al $([Math]::Round($pct))% (umbral $umbral%). Guarda el progreso en PLAN.md/PROGRESO.md, haz commit y para."
-  if ($rei) { $m += " Se reinicia a las $($rei.LocalDateTime.ToString('HH:mm'))." }
-  return "$m Si quieres retomar solo, propón al usuario una tarea programada a esa hora que diga 'continúa' (no la crees sin su permiso)."
+  $m = Get-Texto $script:Msg 'pausa' @([Math]::Round($pct), $umbral)
+  if ($rei) { $m += Get-Texto $script:Msg 'reinicio' @($rei.LocalDateTime.ToString('HH:mm')) }
+  return $m + (Get-Texto $script:Msg 'retomar')
 }
 
 function Write-DenyPausa([string]$msg) {

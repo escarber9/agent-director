@@ -1,7 +1,12 @@
 ﻿# No reanudar (PreToolUse, SendMessage): bloquea SendMessage a ids de subagente (a + 16 hex);
 # reanudar arrastra toda la historia del agente. Cualquier otro caso pasa en silencio.
 $ErrorActionPreference = 'SilentlyContinue'
+$script:Msg = @{
+  es = @{ bloqueo = 'Bloqueado por el plugin flujo-director: no reanudar agentes (arrastran toda su historia). Lanza uno nuevo con Agent y un pedido corto. Para desactivar este bloqueo: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0).' }
+  en = @{ bloqueo = 'Blocked by the flujo-director plugin: do not resume agents (they carry their whole history). Launch a new one with Agent and a short request. To turn off this block: option audit_guardia = 0 (or variable AUDIT_GUARDIA=0).' }
+}
 try {
+  . (Join-Path $PSScriptRoot 'comun.ps1')
   [Console]::InputEncoding = [Text.Encoding]::UTF8
   $raw = [Console]::In.ReadToEnd()
   if (-not $raw) { exit 0 }
@@ -11,7 +16,7 @@ try {
   if ($opt -notmatch '^\d+$') { $opt = [Environment]::GetEnvironmentVariable('AUDIT_GUARDIA') }
   if ($opt -match '^\d+$' -and [int]$opt -eq 0) { exit 0 }
   if ("$($d.tool_input.to)" -match '^a[0-9a-f]{16}$') {
-    [Console]::Error.WriteLine('Bloqueado por el plugin flujo-director: no reanudar agentes (arrastran toda su historia). Lanza uno nuevo con Agent y un pedido corto. Para desactivar este bloqueo: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0).')
+    [Console]::Error.WriteLine((Get-Texto $script:Msg 'bloqueo'))
     exit 2
   }
   exit 0

@@ -1,4 +1,5 @@
 ﻿$ErrorActionPreference = 'Continue'
+$env:AUDIT_IDIOMA = 'es'   # los textos que se comparan son los en espanol (la PC de pruebas puede estar en otro idioma)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'flujo-director'
 $hook = Join-Path $plug 'hooks\guardia.ps1'

@@ -1,6 +1,6 @@
 {
   "name": "flujo-director",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "description": "Flujo de trabajo con director que delega en Explore/implementer/tester/reviewer, auditor que exige pasos, guardia de herramientas y panel de auditoría (Windows, PowerShell 5.1).",
   "homepage": "https://github.com/escarber9/flujo-director",
   "repository": "https://github.com/escarber9/flujo-director",
@@ -46,6 +46,11 @@
       "description": "1 = el líder no usa pantalla/navegador ni escribe más de 10 líneas de código de una vez, y no reanuda subagentes. 0 = apagado (git push sigue pidiendo aprobación). Vacío = 1 (o la variable AUDIT_GUARDIA).",
       "min": 0,
       "max": 1
+    },
+    "audit_idioma": {
+      "type": "string",
+      "title": "Idioma de los mensajes / Message language (es, en)",
+      "description": "es o en: idioma de los avisos, el panel y la regla de director. Vacío = automático según el idioma de Windows (español → es; otro → en). También la variable AUDIT_IDIOMA. / es or en: language of notices, panel and director rule. Empty = automatic from the Windows language (Spanish → es; otherwise → en). Also the AUDIT_IDIOMA variable."
     },
     "director_auto": {
       "type": "number",

@@ -3,6 +3,59 @@
 # Hook Stop "auditor": determinista, sin IA. Nunca rompe la sesion (siempre exit 0).
 . (Join-Path $PSScriptRoot 'comun.ps1')
 
+# Mensajes visibles (informe, toast, razon del bloqueo) en espanol e ingles; marcadores {0}, {1}...
+$script:Msg = @{
+    es = @{
+        titulo = '🔍 Auditoría (hook, no IA):'
+        curso = '⏳ En curso: {0} agente(s) trabajando ({1})'
+        usado = '✅ {0} usado'
+        noUsadoRazon = '⚠️ No se usó {0} (se cambió código) — según el director: {1}'
+        noUsado = '❌ {0} NO usado (se cambió código)'
+        lecturas = '⚠️ El líder leyó/buscó {0} veces directamente (debería usar Explore)'
+        sinGit = '⚠️ Sin git en esta carpeta'
+        limpioCommit = '✅ Sin cambios pendientes (commit hecho)'
+        limpio = '✅ Sin cambios pendientes'
+        sinCommit = '❌ {0} archivos sin commit'
+        motivoSinCommit = '{0} archivos sin commit'
+        bloqueadas = '⚠️ {0} acción(es) bloqueada(s) por hooks'
+        sinUsar = 'sin usar'
+        respaldoOk = '✅ Respaldo de configuración al día'
+        respaldoViejo = '⚠️ Respaldo desactualizado: {0}'
+        respaldoSinCommit = '⚠️ Respaldo sin commit en {0}'
+        linterOk = '✅ Linter y hook de pruebas configurados'
+        linterFalta = '⚠️ Proyecto sin linter/hook de pruebas (.claude\settings.json)'
+        todoOrden = '✅ Todo en orden'
+        avisoLider = '⚠️ El líder hizo {0} ediciones de código y {1} comandos directamente (debería delegar)'
+        toast = 'Auditoría Claude'
+        reason = 'Auditor: falta {0}. Complétalos o escribe una línea `Sin <paso>: <razón>` (ej. `Sin tester: cambio mínimo`).'
+    }
+    en = @{
+        titulo = '🔍 Audit (hook, not AI):'
+        curso = '⏳ In progress: {0} agent(s) working ({1})'
+        usado = '✅ {0} used'
+        noUsadoRazon = '⚠️ {0} was not used (code changed) — per the director: {1}'
+        noUsado = '❌ {0} NOT used (code changed)'
+        lecturas = '⚠️ The leader read/searched directly {0} times (should use Explore)'
+        sinGit = '⚠️ No git in this folder'
+        limpioCommit = '✅ No pending changes (commit done)'
+        limpio = '✅ No pending changes'
+        sinCommit = '❌ {0} files without commit'
+        motivoSinCommit = '{0} files without commit'
+        bloqueadas = '⚠️ {0} action(s) blocked by hooks'
+        sinUsar = 'unused'
+        respaldoOk = '✅ Configuration backup up to date'
+        respaldoViejo = '⚠️ Backup out of date: {0}'
+        respaldoSinCommit = '⚠️ Backup has no commit in {0}'
+        linterOk = '✅ Linter and test hook configured'
+        linterFalta = '⚠️ Project without linter/test hook (.claude\settings.json)'
+        todoOrden = '✅ All in order'
+        avisoLider = '⚠️ The leader made {0} code edits and {1} commands directly (should delegate)'
+        toast = 'Claude Audit'
+        reason = 'Auditor: missing {0}. Complete them or write a line `Without <step>: <reason>` (e.g. `Without tester: minimal change`).'
+    }
+}
+function Get-Msg([string]$clave, [object[]]$valores = @()) { return (Get-Texto $script:Msg $clave $valores) }
+
 # JSON de una linea del transcript; $null si es enorme (>2 MB) o no se puede leer
 function ConvertFrom-LineaJson([string]$l) {
     if (-not $l -or $l.Length -gt 2000000) { return $null }
@@ -46,14 +99,14 @@ function Test-MensajeUsuario($e) {
     return (-not (Test-TextoAutomatico ($partes -join "`n")))
 }
 
-# Razon dada por el director: linea "Sin tester: ..." / "Sin reviewer: ..." (admite viñetas y negritas)
+# Razon dada por el director: linea "Sin tester: ..." / "Without tester: ..." (o reviewer; admite viñetas y negritas)
 function Get-Razon($texto, $quien) {
-    $rx = '(?i)^[\s\-\*]*Sin ' + $quien + ':\s*\**\s*(\S.*?)[\s\*]*$'
+    $rx = '(?i)^[\s\-\*]*(?:Sin|Without) ' + $quien + ':\s*\**\s*(\S.*?)[\s\*]*$'
     foreach ($ln in ([string]$texto -split "`r?`n")) {
         if ($ln -match $rx) {
             $r = $Matches[1]
             # el marcador literal de la plantilla no es una razon
-            if ($r -match '^[\s\*`]*<raz\S{1,4}n>[\s\*`]*$') { continue }
+            if ($r -match '^[\s\*`]*<(?:raz\S{1,4}n|reason)>[\s\*`]*$') { continue }
             return $r
         }
     }
@@ -433,7 +486,7 @@ function Get-AvisosLider($Aud) {
     $Aud.maxCmd = Get-IntEnv 'AUDIT_MAX_CMD' 6
     $Aud.maxLect = Get-IntEnv 'AUDIT_MAX_LECTURAS' 5
     $avisos = @()
-    if ($Aud.nEdit -ge $Aud.maxEdit -or $Aud.nCmd -ge $Aud.maxCmd) { $avisos += "⚠️ El líder hizo $($Aud.nEdit) ediciones de código y $($Aud.nCmd) comandos directamente (debería delegar)" }
+    if ($Aud.nEdit -ge $Aud.maxEdit -or $Aud.nCmd -ge $Aud.maxCmd) { $avisos += Get-Msg 'avisoLider' @($Aud.nEdit, $Aud.nCmd) }
     $Aud.avisos = $avisos
 }
 
@@ -469,28 +522,28 @@ function Get-EstadoGit($Aud) {
 
 function Add-LineasAgentes($Aud) {
     foreach ($a in 'Explore', 'implementer', 'tester', 'reviewer') {
-        if ($Aud.agentes.ContainsKey($a.ToLower())) { $Aud.lineas += "✅ $a usado" }
+        if ($Aud.agentes.ContainsKey($a.ToLower())) { $Aud.lineas += Get-Msg 'usado' @($a) }
     }
     if ($Aud.codigoCambiado -and $Aud.pend -eq 0) {
         foreach ($a in 'tester', 'reviewer') {
             if ($Aud.agentes.ContainsKey($a)) { continue }
             $rz = Get-Razon $Aud.textoAsist $a
-            if ($rz) { $Aud.lineas += "⚠️ No se usó $a (se cambió código) — según el director: $rz" }
-            else { $Aud.lineas += "❌ $a NO usado (se cambió código)" }
+            if ($rz) { $Aud.lineas += Get-Msg 'noUsadoRazon' @($a, $rz) }
+            else { $Aud.lineas += Get-Msg 'noUsado' @($a) }
         }
     }
-    if ($Aud.nLect -ge $Aud.maxLect -and -not $Aud.agentes.ContainsKey('explore')) { $Aud.lineas += "⚠️ El líder leyó/buscó $($Aud.nLect) veces directamente (debería usar Explore)" }
+    if ($Aud.nLect -ge $Aud.maxLect -and -not $Aud.agentes.ContainsKey('explore')) { $Aud.lineas += Get-Msg 'lecturas' @($Aud.nLect) }
 }
 
 function Add-LineasCommit($Aud) {
-    if ($null -eq $Aud.git) { $Aud.lineas += '⚠️ Sin git en esta carpeta' }
-    elseif ($Aud.sinCommit -eq 0) { $Aud.lineas += $(if ($Aud.hizoCommit) { '✅ Sin cambios pendientes (commit hecho)' } else { '✅ Sin cambios pendientes' }) }
-    else { $Aud.lineas += "❌ $($Aud.sinCommit) archivos sin commit" }
+    if ($null -eq $Aud.git) { $Aud.lineas += Get-Msg 'sinGit' }
+    elseif ($Aud.sinCommit -eq 0) { $Aud.lineas += $(if ($Aud.hizoCommit) { Get-Msg 'limpioCommit' } else { Get-Msg 'limpio' }) }
+    else { $Aud.lineas += Get-Msg 'sinCommit' @($Aud.sinCommit) }
 }
 
 function Add-LineasGit($Aud) {
     if ($Aud.pend -eq 0) { Add-LineasCommit $Aud }
-    if ($Aud.bloqueos -gt 0) { $Aud.lineas += "⚠️ $($Aud.bloqueos) acción(es) bloqueada(s) por hooks" }
+    if ($Aud.bloqueos -gt 0) { $Aud.lineas += Get-Msg 'bloqueadas' @($Aud.bloqueos) }
 }
 
 function Test-AplicaPaso($Aud, $a) {
@@ -505,12 +558,12 @@ function Set-PasosAuditoria($Aud) {
     foreach ($a in 'Explore', 'implementer', 'tester', 'reviewer') {
         $aplica = Test-AplicaPaso $Aud $a
         $rz = if ($aplica) { Get-Razon $Aud.textoAsist $a } else { '' }
-        $mot = if ($rz) { $rz } elseif ($aplica) { 'sin usar' } else { '' }
+        $mot = if ($rz) { $rz } elseif ($aplica) { Get-Msg 'sinUsar' } else { '' }
         $est[$a] = @((Get-EstadoPaso ($Aud.agentes.ContainsKey($a.ToLower())) $aplica $rz), $mot)
     }
     $hayPend = ($Aud.pend -eq 0) -and ($null -ne $Aud.git) -and ($Aud.sinCommit -gt 0)
     $rzc = if ($hayPend) { Get-Razon $Aud.textoAsist 'commit' } else { '' }
-    $motc = if ($rzc) { $rzc } elseif ($hayPend) { "$($Aud.sinCommit) archivos sin commit" } else { '' }
+    $motc = if ($rzc) { $rzc } elseif ($hayPend) { Get-Msg 'motivoSinCommit' @($Aud.sinCommit) } else { '' }
     $est['commit'] = @((Get-EstadoPaso ($Aud.hizoCommit -and ($Aud.pend -eq 0) -and ($null -ne $Aud.git) -and ($Aud.sinCommit -eq 0)) $hayPend $rzc), $motc)
     $Aud.pasos = New-Pasos $est
 }
@@ -546,9 +599,9 @@ function Add-LineasRespaldo($Aud) {
     $Aud.repoResp = if ($env:AUDIT_REPO_RESPALDO) { $env:AUDIT_REPO_RESPALDO } else { $rd }
     if (-not $rd) { return }
     $dif = @(Get-DiferenciasRespaldo $cd $rd)
-    if ($dif.Count -eq 0) { $Aud.lineas += '✅ Respaldo de configuración al día' }
-    else { $Aud.lineas += "⚠️ Respaldo desactualizado: $($dif -join ', ')" }
-    if (@(git -C $Aud.repoResp status --porcelain 2>$null | Where-Object { $_ }).Count -gt 0) { $Aud.lineas += "⚠️ Respaldo sin commit en $($Aud.repoResp)" }
+    if ($dif.Count -eq 0) { $Aud.lineas += Get-Msg 'respaldoOk' }
+    else { $Aud.lineas += Get-Msg 'respaldoViejo' @($dif -join ', ') }
+    if (@(git -C $Aud.repoResp status --porcelain 2>$null | Where-Object { $_ }).Count -gt 0) { $Aud.lineas += Get-Msg 'respaldoSinCommit' @($Aud.repoResp) }
 }
 
 # El cwd es la carpeta del propio respaldo o una que la contiene (no se evalua)
@@ -590,8 +643,8 @@ function Add-LineaLinter($Aud) {
     if (-not (Test-HayCodigo $cwd)) { return }
     $ps = Join-Path $cwd '.claude\settings.json'
     $txt = if (Test-Path -LiteralPath $ps) { [IO.File]::ReadAllText($ps) } else { '' }
-    if ($txt -match 'Stop' -and $txt -match 'PostToolUse') { $Aud.lineas += '✅ Linter y hook de pruebas configurados' }
-    else { $Aud.lineas += '⚠️ Proyecto sin linter/hook de pruebas (.claude\settings.json)' }
+    if ($txt -match 'Stop' -and $txt -match 'PostToolUse') { $Aud.lineas += Get-Msg 'linterOk' }
+    else { $Aud.lineas += Get-Msg 'linterFalta' }
 }
 
 # Informe cuando el lider hizo trabajo: lineas y pasos
@@ -606,15 +659,15 @@ function Set-InformeTrabajo($Aud) {
     }
     $Aud.lineas += $Aud.avisos
     if ($Aud.pend -eq 0 -and @($Aud.lineas | Where-Object { $_ -match '❌|⚠️' }).Count -eq 0) {
-        $Aud.lineas = @($Aud.lineas[0], '✅ Todo en orden') + @($Aud.lineas | Select-Object -Skip 1)
+        $Aud.lineas = @($Aud.lineas[0], (Get-Msg 'todoOrden')) + @($Aud.lineas | Select-Object -Skip 1)
     }
 }
 
 # Arma $Aud.lineas y $Aud.pasos. $false si no hay nada que informar (se registra sin_trabajo)
 function Set-Informe($Aud) {
-    $Aud.lineas = @('🔍 Auditoría (hook, no IA):')
+    $Aud.lineas = @(Get-Msg 'titulo')
     if ($Aud.pend -gt 0) {
-        $Aud.lineas += "⏳ En curso: $($Aud.pend) agente(s) trabajando ($(@($Aud.pendTipos | Select-Object -Unique) -join ', '))"
+        $Aud.lineas += Get-Msg 'curso' @($Aud.pend, (@($Aud.pendTipos | Select-Object -Unique) -join ', '))
     }
     if ($Aud.trabajo) { Set-InformeTrabajo $Aud; return $true }
     if ($Aud.avisos.Count -eq 0 -and $Aud.pend -eq 0) {
@@ -652,7 +705,7 @@ function Get-ToastDatos($Aud) {
     $mal = @($cuerpo | Where-Object { $_ -match '❌|⚠️' }).Count -gt 0
     $carpeta = if ($Aud.cwd) { Split-Path $Aud.cwd.TrimEnd('\', '/') -Leaf } else { '' }
     $icono = if ($mal) { '⚠️' } else { '🔍' }
-    $titulo = [Security.SecurityElement]::Escape("$icono Auditoría Claude — $carpeta")
+    $titulo = [Security.SecurityElement]::Escape("$icono $(Get-Msg 'toast') — $carpeta")
     $n1 = [Math]::Min(4, $cuerpo.Count)
     $t1 = [Security.SecurityElement]::Escape(($cuerpo[0..($n1 - 1)] -join "`n"))
     $xml = "<toast><visual><binding template=`"ToastGeneric`"><text>$titulo</text><text>$t1</text>"
@@ -696,7 +749,7 @@ function Write-Salida($Aud) {
     if ($Aud.avisado) {
         Set-Bloqueado $Aud.claveBloqueo
         $salida['decision'] = 'block'
-        $salida['reason'] = "Auditor: falta $($Aud.faltan -join ', '). Complétalos o escribe una línea ``Sin <paso>: <razón>`` (ej. ``Sin tester: cambio mínimo``)."
+        $salida['reason'] = Get-Msg 'reason' @($Aud.faltan -join ', ')
     }
     $salida | ConvertTo-Json -Compress
 }
