@@ -15,4 +15,10 @@ T 'nombre normal' (J 'SendMessage' 'revisor') 0
 T 'otra herramienta' (J 'Agent' 'a851f4fcc431fc248') 0
 T 'JSON vacio' '' 0
 T 'JSON invalido' '{no es json' 0
+$env:AUDIT_GUARDIA = '0'
+T 'AUDIT_GUARDIA=0 permite reanudar' (J 'SendMessage' 'a851f4fcc431fc248') 0
+Remove-Item Env:AUDIT_GUARDIA
+$err = ((J 'SendMessage' 'a851f4fcc431fc248') | powershell -NoProfile -ExecutionPolicy Bypass -File $hook 2>&1) -join ''
+$script:tot++; $okM = ($err -match 'audit_guardia' -and $err -match 'AUDIT_GUARDIA' -and $err -notmatch 'CLAUDE\.md'); if ($okM) { $script:n++ }
+"mensaje menciona la opcion: $(if ($okM) { 'OK' } else { 'FALLA' })"
 "RESULTADO: $script:n/$script:tot"

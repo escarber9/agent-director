@@ -23,6 +23,13 @@ function Get-IntEnv([string]$nombre, [int]$defecto) {
     return $defecto
 }
 
+# Opcion del plugin: userConfig (CLAUDE_PLUGIN_OPTION_<NOMBRE>), luego la variable <NOMBRE>, luego el valor por defecto
+function Get-OpcionPlugin([string]$nombre, [int]$defecto) {
+    $opt = [Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_OPTION_' + $nombre)
+    if ($opt -match '^\d+$') { return [int]$opt }
+    return (Get-IntEnv $nombre $defecto)
+}
+
 # Carpeta .claude del usuario: CLAUDE_CONFIG_DIR o %USERPROFILE%\.claude
 function Get-UserClaudeDir {
     if ($env:CLAUDE_CONFIG_DIR) { return $env:CLAUDE_CONFIG_DIR }

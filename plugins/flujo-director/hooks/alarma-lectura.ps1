@@ -1,6 +1,6 @@
 ﻿# Bloqueo: impide que el lider (agente principal) lea completo un archivo grande.
 # Corre ANTES de Read, Bash y PowerShell (PreToolUse). Los subagentes traen agent_id; el lider no.
-# Permitido: lecturas parciales, busquedas filtradas, imagenes, archivos chicos, subagentes.
+# AUDIT_LECTURA_KB=0 apaga el bloqueo. Permitido: lecturas parciales, busquedas filtradas, imagenes, archivos chicos, subagentes.
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $limiteKB = 15; $limiteLineas = 200
@@ -61,7 +61,7 @@ function Write-DenyLectura($archivo, $kb, $via) {
     hookSpecificOutput = @{
       hookEventName = 'PreToolUse'
       permissionDecision = 'deny'
-      permissionDecisionReason = "[HOOK-BLOQUEO] Bloqueado por la regla del CLAUDE.md: $nombre pesa $kb KB. Pídele al agente Explore que lo lea y te dé un informe corto. Si solo necesitas unas líneas, usa Read con offset y limit (máximo $limiteLineas), o filtra con grep/head/Select-String."
+      permissionDecisionReason = "[HOOK-BLOQUEO] Bloqueado por la regla del plugin flujo-director: $nombre pesa $kb KB. Pídele al agente Explore que lo lea y te dé un informe corto. Si solo necesitas unas líneas, usa Read con offset y limit (máximo $limiteLineas), o filtra con grep/head/Select-String. Para ajustar o desactivar este bloqueo: variables AUDIT_LECTURA_KB (0 = apagado) y AUDIT_LECTURA_LINEAS."
     }
   } | ConvertTo-Json -Compress
 }
@@ -73,12 +73,17 @@ function Invoke-AlarmaLectura($d) {
   if ($via -eq 'Read') { $lec = Get-LecturaRead $d $cwd }
   elseif ($via -in @('Bash', 'PowerShell')) { $lec = Get-LecturaShell $d $cwd }
   $archivo = $lec.archivo; $kb = $lec.kb
-  $bloquear = $kb -gt $limiteKB
+  $bloquear = ($limiteKB -gt 0) -and ($kb -gt $limiteKB)
   if ($archivo) { Write-RegistroLectura $via $archivo $kb $bloquear }
   if ($bloquear) { Write-DenyLectura $archivo $kb $via }
 }
 
-$d = [Console]::In.ReadToEnd() | ConvertFrom-Json
-if ($d.agent_id) { exit 0 }   # subagente: siempre permitido
-Invoke-AlarmaLectura $d
-exit 0
+try {
+  $raw = [Console]::In.ReadToEnd()
+  if (-not $raw) { exit 0 }
+  $d = $raw | ConvertFrom-Json
+  if ($d.agent_id) { exit 0 }   # subagente: siempre permitido
+  Invoke-AlarmaLectura $d
+  exit 0
+}
+catch { exit 0 }

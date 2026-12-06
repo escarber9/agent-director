@@ -9,7 +9,7 @@ function Write-Deny([int]$n, [string]$nombre, [int]$max) {
     hookSpecificOutput = @{
       hookEventName = 'PreToolUse'
       permissionDecision = 'deny'
-      permissionDecisionReason = "[HOOK-BLOQUEO] Regla del CLAUDE.md: el líder solo hace cambios mínimos de código (hasta $max líneas). Este cambio ($n líneas) delégalo al agente implementer con instrucciones claras y pide un informe corto."
+      permissionDecisionReason = "[HOOK-BLOQUEO] Regla del plugin flujo-director: el líder solo hace cambios mínimos de código (hasta $max líneas). Este cambio ($n líneas) delégalo al agente implementer con instrucciones claras y pide un informe corto. Para desactivar o ajustar: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0); para subir el límite, AUDIT_MAX_LINEAS."
     }
   } | ConvertTo-Json -Compress
 }
@@ -28,11 +28,11 @@ function Write-AskPush {
   } } | ConvertTo-Json -Compress
 }
 
-function Invoke-GuardiaShell($d, [int]$max) {
+function Invoke-GuardiaShell($d, [int]$max, [bool]$activa) {
   $cmd = "$($d.tool_input.command)"
   if (Test-GitPush $cmd) { Write-AskPush; return }
   # El lider tampoco escribe codigo grande por shell (Set-Content, >, tee, heredoc...): se miden las lineas escritas
-  if ($d.agent_id) { return }
+  if ($d.agent_id -or -not $activa) { return }
   $w = Get-EscrituraShell $cmd
   # Solo cuentan destinos de escritura de texto (copiar/mover no escribe texto nuevo), con las lineas de su propia sentencia
   $cod = @($w.escrituras | Where-Object { (Test-EsCodigo $_.ruta) -and $_.lineas -gt $max } | Sort-Object { $_.lineas } -Descending)
@@ -72,15 +72,18 @@ function Invoke-GuardiaPantalla($d, [string]$t) {
     hookSpecificOutput = @{
       hookEventName = 'PreToolUse'
       permissionDecision = 'deny'
-      permissionDecisionReason = '[HOOK-BLOQUEO] Regla del CLAUDE.md: control de pantalla y navegador solo los usa el agente implementer. Delégale la tarea con un informe corto.'
+      permissionDecisionReason = '[HOOK-BLOQUEO] Regla del plugin flujo-director: control de pantalla y navegador solo los usa el agente implementer. Delégale la tarea con un informe corto. Para desactivar este bloqueo: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0).'
     }
   } | ConvertTo-Json -Compress
 }
 
 function Invoke-Guardia($d) {
   $t = "$($d.tool_name)"
+  # guardia = 0 apaga el bloqueo de pantalla/navegador y los limites de escritura del lider (git push sigue pidiendo aprobacion)
+  $activa = (Get-OpcionPlugin 'AUDIT_GUARDIA' 1) -ne 0
   $max = Get-IntEnv 'AUDIT_MAX_LINEAS' (Get-IntEnv 'GUARDIA_MAX_LINEAS' 10)
-  if ($t -in @('Bash', 'PowerShell')) { Invoke-GuardiaShell $d $max }
+  if ($t -in @('Bash', 'PowerShell')) { Invoke-GuardiaShell $d $max $activa }
+  elseif (-not $activa) { return }
   elseif ($t -in @('Edit', 'Write', 'MultiEdit', 'NotebookEdit')) { Invoke-GuardiaEdicion $d $t $max }
   else { Invoke-GuardiaPantalla $d $t }
 }

@@ -12,3 +12,5 @@ Plugin de Claude Code (Windows + PowerShell 5.1): director que delega en los age
 Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: son opcionales (valores por defecto 60/80/90/90/1); se ajustan con `/config` o `/plugin configure flujo-director@flujo-director`.
 
 Al reportar problemas, no incluyas rutas personales, tokens ni trozos de conversaciones.
+
+Escrito en español. El panel y la pausa por límite de 5 h dependen del panel/mods de la app de escritorio (que escribe `limite.json`); en la CLI sin eso quedan inactivos. Los hooks usan `-ExecutionPolicy Bypass`, que cubre la política de ejecución de PowerShell. Para apagar la guardia del líder (pantalla/navegador, límite de líneas, no reanudar) pon la opción `audit_guardia` en 0 (o `AUDIT_GUARDIA=0`); el bloqueo de lecturas grandes se apaga con `AUDIT_LECTURA_KB=0`. Cada mensaje de bloqueo dice cómo ajustarlo.

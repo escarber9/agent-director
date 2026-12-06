@@ -1,6 +1,6 @@
 {
   "name": "flujo-director",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Flujo de trabajo con director que delega en Explore/implementer/tester/reviewer, auditor que exige pasos, guardia de herramientas y panel de auditoría (Windows, PowerShell 5.1).",
   "homepage": "https://github.com/escarber9/flujo-director",
   "repository": "https://github.com/escarber9/flujo-director",
@@ -39,6 +39,13 @@
       "description": "Con el límite de 5 horas en este % o más, solo se permite guardar el progreso (PLAN.md/PROGRESO.md, git add/commit). 0 = desactivado. Vacío = 90 (o AUDIT_LIMITE_PAUSA).",
       "min": 0,
       "max": 100
+    },
+    "audit_guardia": {
+      "type": "number",
+      "title": "Guardia del líder (1 = activa, 0 = apagada)",
+      "description": "1 = el líder no usa pantalla/navegador ni escribe más de 10 líneas de código de una vez, y no reanuda subagentes. 0 = apagado (git push sigue pidiendo aprobación). Vacío = 1 (o la variable AUDIT_GUARDIA).",
+      "min": 0,
+      "max": 1
     },
     "director_auto": {
       "type": "number",
