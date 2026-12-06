@@ -10,25 +10,27 @@ $extLibres = @('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp')
 . (Join-Path $PSScriptRoot 'comun.ps1')
 $limiteKB = Get-IntEnv 'AUDIT_LECTURA_KB' $limiteKB
 $limiteLineas = Get-IntEnv 'AUDIT_LECTURA_LINEAS' $limiteLineas
-$d = [Console]::In.ReadToEnd() | ConvertFrom-Json
-if ($d.agent_id) { exit 0 }   # subagente: siempre permitido
-$cwd = if ($d.cwd) { $d.cwd } else { (Get-Location).Path }
 
-function Get-KB($ruta) {
+function Get-KB($ruta, $cwd) {
   if (-not $ruta) { return 0 }
   if (-not [IO.Path]::IsPathRooted($ruta)) { $ruta = Join-Path $cwd $ruta }
   if (Test-Path -LiteralPath $ruta -PathType Leaf) { return [math]::Round((Get-Item -LiteralPath $ruta).Length / 1KB, 1) }
   return 0
 }
 
-$archivo = $null; $kb = 0; $via = $d.tool_name
-if ($d.tool_name -eq 'Read') {
+# Lectura con la herramienta Read: @{ archivo; kb } (kb 0 si es parcial o imagen)
+function Get-LecturaRead($d, $cwd) {
   $archivo = $d.tool_input.file_path
   $parcial = (($d.tool_input.limit -and [int]$d.tool_input.limit -le $limiteLineas) -or $d.tool_input.pages)
   $esImagen = $extLibres -contains ([IO.Path]::GetExtension("$archivo").ToLower())
-  if (-not $parcial -and -not $esImagen) { $kb = Get-KB $archivo }
+  $kb = 0
+  if (-not $parcial -and -not $esImagen) { $kb = Get-KB $archivo $cwd }
+  return @{ archivo = $archivo; kb = $kb }
 }
-elseif ($d.tool_name -in @('Bash', 'PowerShell')) {
+
+# Lectura completa por shell (cat, type, Get-Content...): el archivo mas grande que menciona el comando
+function Get-LecturaShell($d, $cwd) {
+  $archivo = $null; $kb = 0
   $cmd = "$($d.tool_input.command)"
   # Texto entre comillas se vacia para que solo cuente el comando en posicion de comando
   $sinComillas = $cmd -replace '"[^"]*"', '""' -replace "'[^']*'", "''"
@@ -37,23 +39,22 @@ elseif ($d.tool_name -in @('Bash', 'PowerShell')) {
   if ($leeCompleto -and -not $filtrado) {
     foreach ($m in [regex]::Matches($cmd, '"[^"]+"|''[^'']+''|[^\s|;&<>()]+')) {
       $t = $m.Value.Trim('"', "'")
-      $k = Get-KB $t
+      $k = Get-KB $t $cwd
       if ($k -gt $kb) { $kb = $k; $archivo = $t }
     }
   }
+  return @{ archivo = $archivo; kb = $kb }
 }
 
-$bloquear = $kb -gt $limiteKB
-
 # Registro (sin el contenido del archivo)
-if ($archivo) {
+function Write-RegistroLectura($via, $archivo, $kb, $bloquear) {
   $dirLog = if ($env:AUDIT_REGISTRO) { Split-Path $env:AUDIT_REGISTRO -Parent } else { Join-Path (Get-UserClaudeDir) 'auditoria' }
   $null = New-Item -ItemType Directory -Force -Path $dirLog -ErrorAction SilentlyContinue
   $log = Join-Path $dirLog 'lectura-log.txt'
   "{0} | LIDER | {1} | {2} | {3} KB | bloqueado={4}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $via, $archivo, $kb, $bloquear | Add-Content -LiteralPath $log -Encoding UTF8
 }
 
-if ($bloquear) {
+function Write-DenyLectura($archivo, $kb, $via) {
   $nombre = Split-Path $archivo -Leaf
   @{
     systemMessage = "⛔ Lectura bloqueada: el líder intentó leer $nombre ($kb KB) con $via. Se delega a Explore."
@@ -64,4 +65,20 @@ if ($bloquear) {
     }
   } | ConvertTo-Json -Compress
 }
+
+function Invoke-AlarmaLectura($d) {
+  $cwd = if ($d.cwd) { $d.cwd } else { (Get-Location).Path }
+  $via = $d.tool_name
+  $lec = @{ archivo = $null; kb = 0 }
+  if ($via -eq 'Read') { $lec = Get-LecturaRead $d $cwd }
+  elseif ($via -in @('Bash', 'PowerShell')) { $lec = Get-LecturaShell $d $cwd }
+  $archivo = $lec.archivo; $kb = $lec.kb
+  $bloquear = $kb -gt $limiteKB
+  if ($archivo) { Write-RegistroLectura $via $archivo $kb $bloquear }
+  if ($bloquear) { Write-DenyLectura $archivo $kb $via }
+}
+
+$d = [Console]::In.ReadToEnd() | ConvertFrom-Json
+if ($d.agent_id) { exit 0 }   # subagente: siempre permitido
+Invoke-AlarmaLectura $d
 exit 0

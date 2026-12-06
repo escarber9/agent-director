@@ -60,48 +60,60 @@ function Get-Razon($texto, $quien) {
     return ''
 }
 
+# Lee el siguiente bloque (hacia atras) del transcript y devuelve sus lineas; $null si no tiene salto de linea
+# (la linea incompleta pasa al bloque siguiente). $st: fs, enc, pos, resto.
+function Read-BloqueAtras($st) {
+    $fs = $st.fs
+    $n = [int][Math]::Min(65536, $st.pos); $st.pos -= $n
+    $buf = New-Object byte[] ($n + $st.resto.Length)
+    [void]$fs.Seek($st.pos, [IO.SeekOrigin]::Begin)
+    $leidos = 0
+    while ($leidos -lt $n) { $k = $fs.Read($buf, $leidos, $n - $leidos); if ($k -le 0) { break }; $leidos += $k }
+    [Array]::Copy($st.resto, 0, $buf, $n, $st.resto.Length)
+    # Lo anterior al primer salto de linea es una linea incompleta: pasa al bloque siguiente
+    $nl = -1
+    if ($st.pos -gt 0) {
+        $nl = [Array]::IndexOf($buf, [byte]10)
+        if ($nl -lt 0) { $st.resto = $buf; return $null }
+        $st.resto = New-Object byte[] $nl
+        [Array]::Copy($buf, 0, $st.resto, 0, $nl)
+    }
+    $txt = $st.enc.GetString($buf, $nl + 1, $buf.Length - $nl - 1)
+    return , ($txt -split "`n")
+}
+
+# Los tool_result (tienen "tool_use_id") no son mensajes del usuario: no se parsean aqui
+# (siguen en $rev; el bucle principal los lee para bloqueos y agentes async)
+function Test-LineaUsuarioReal([string]$l) {
+    if (-not ($l.Contains('"type":"user"') -and -not $l.Contains('"tool_use_id"'))) { return $false }
+    $eu = ConvertFrom-LineaJson $l
+    return [bool]($eu -and (Test-MensajeUsuario $eu))
+}
+
+# Anade al final de $st.rev las lineas de $ls de atras hacia delante; marca $st.hallado al llegar al mensaje del usuario
+function Add-LineasInversas($st, $ls) {
+    for ($i = $ls.Count - 1; $i -ge 0; $i--) {
+        $l = $ls[$i].TrimEnd("`r")
+        if (-not $l.Trim()) { continue }
+        [void]$st.rev.Add($l)
+        if (Test-LineaUsuarioReal $l) { $st.hallado = $true; break }
+    }
+}
+
 # Turno actual: lee el transcript desde el final en bloques de 64 KB y devuelve las lineas desde el
 # ultimo mensaje real del usuario hasta el final (nada si no hay ninguno). No lee el archivo entero.
 function Get-TurnoActual($ruta) {
     $fs = $null
     try {
         $fs = New-Object IO.FileStream($ruta, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
-        $enc = New-Object Text.UTF8Encoding $false
-        $pos = $fs.Length
-        $resto = New-Object byte[] 0
-        $rev = New-Object System.Collections.ArrayList
-        $hallado = $false
-        while ($pos -gt 0 -and -not $hallado) {
-            $n = [int][Math]::Min(65536, $pos); $pos -= $n
-            $buf = New-Object byte[] ($n + $resto.Length)
-            [void]$fs.Seek($pos, [IO.SeekOrigin]::Begin)
-            $leidos = 0
-            while ($leidos -lt $n) { $k = $fs.Read($buf, $leidos, $n - $leidos); if ($k -le 0) { break }; $leidos += $k }
-            [Array]::Copy($resto, 0, $buf, $n, $resto.Length)
-            # Lo anterior al primer salto de linea es una linea incompleta: pasa al bloque siguiente
-            $nl = -1
-            if ($pos -gt 0) {
-                $nl = [Array]::IndexOf($buf, [byte]10)
-                if ($nl -lt 0) { $resto = $buf; continue }
-                $resto = New-Object byte[] $nl
-                [Array]::Copy($buf, 0, $resto, 0, $nl)
-            }
-            $txt = $enc.GetString($buf, $nl + 1, $buf.Length - $nl - 1)
-            $ls = $txt -split "`n"
-            for ($i = $ls.Count - 1; $i -ge 0; $i--) {
-                $l = $ls[$i].TrimEnd("`r")
-                if (-not $l.Trim()) { continue }
-                [void]$rev.Add($l)
-                # Los tool_result (tienen "tool_use_id") no son mensajes del usuario: no se parsean aqui
-                # (siguen en $rev; el bucle principal los lee para bloqueos y agentes async)
-                if ($l.Contains('"type":"user"') -and -not $l.Contains('"tool_use_id"')) {
-                    $eu = ConvertFrom-LineaJson $l
-                    if ($eu -and (Test-MensajeUsuario $eu)) { $hallado = $true; break }
-                }
-            }
+        $st = @{ fs = $fs; enc = (New-Object Text.UTF8Encoding $false); pos = $fs.Length; resto = (New-Object byte[] 0); rev = (New-Object System.Collections.ArrayList); hallado = $false }
+        while ($st.pos -gt 0 -and -not $st.hallado) {
+            $ls = Read-BloqueAtras $st
+            if ($null -eq $ls) { continue }
+            Add-LineasInversas $st $ls
         }
-        if (-not $hallado) { return }
-        $arr = $rev.ToArray()
+        if (-not $st.hallado) { return }
+        $arr = $st.rev.ToArray()
         [Array]::Reverse($arr)
         return $arr
     }
@@ -192,29 +204,43 @@ function Resolve-Archivo($f, $cwd) {
     return $f
 }
 
-function Write-Registro($estado, $lineasMostradas) {
+function New-EstadoAuditoria {
+    return @{
+        entrada = $null; tp = ''; cwd = $null; lineasTr = @(); lamEnTr = $false
+        entradas = $null; terminados = @{}
+        agentes = @{}; lanz = (New-Object System.Collections.ArrayList); asyncIds = @{}
+        bloqTextos = @(); textoAsist = ''; ultimoTexto = ''; editados = @()
+        trabajo = $false; bloqueos = 0; nEdit = 0; nCmd = 0; nLect = 0; hizoCommit = $false
+        avisado = $false; ctx = [long]0; agList = @(); pendTipos = @(); pend = 0
+        maxEdit = 4; maxCmd = 6; maxLect = 5; avisos = @()
+        archivos = @(); pasos = @(); lineas = @(); faltan = @(); claveBloqueo = ''
+        git = $null; codigoCambiado = $false; sinCommit = 0; rd = $null; repoResp = $null
+    }
+}
+
+function Write-Registro($Aud, $estado, $lineasMostradas) {
     try {
         $p = Get-RegistroPath
         $dir = Split-Path -Parent $p
         if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
         $carpeta = ''
-        if ($cwd) { $carpeta = Split-Path $cwd -Leaf }
-        $bl = @($bloqTextos | ForEach-Object { if ($_.Length -gt 200) { $_.Substring(0, 200) } else { $_ } })
-        $arch = @($archivos | Select-Object -Unique | Select-Object -First 30)
+        if ($Aud.cwd) { $carpeta = Split-Path $Aud.cwd -Leaf }
+        $bl = @($Aud.bloqTextos | ForEach-Object { if ($_.Length -gt 200) { $_.Substring(0, 200) } else { $_ } })
+        $arch = @($Aud.archivos | Select-Object -Unique | Select-Object -First 30)
         $d = [ordered]@{
             ts         = (Get-Date).ToString('o')
-            session_id = [string]$in.session_id
-            cwd        = [string]$cwd
+            session_id = [string]$Aud.entrada.session_id
+            cwd        = [string]$Aud.cwd
             proyecto   = $carpeta
             estado     = $estado
-            agentes    = [object[]]@($agList)
+            agentes    = [object[]]@($Aud.agList)
             lineas     = [object[]]@($lineasMostradas)
-            pasos      = [object[]]@($pasos)
-            avisado    = [bool]$avisado
-            ctx        = [long]$ctx
+            pasos      = [object[]]@($Aud.pasos)
+            avisado    = [bool]$Aud.avisado
+            ctx        = [long]$Aud.ctx
             bloqueos   = [object[]]$bl
             archivos   = [object[]]$arch
-            fase       = (Get-Fase $cwd)
+            fase       = (Get-Fase $Aud.cwd)
         }
         $json = $d | ConvertTo-Json -Compress -Depth 6
         $enc = New-Object Text.UTF8Encoding $false
@@ -227,243 +253,270 @@ function Write-Registro($estado, $lineasMostradas) {
     catch { Write-Verbose "ignorado (best effort): $_" }
 }
 
-try {
+# --- Entrada y turno ---------------------------------------------------------------------------
+
+# Lee el JSON del hook. $false si no hay que auditar (vacio, subagente o sin transcript)
+function Read-EntradaHook($Aud) {
     [Console]::InputEncoding = [Text.Encoding]::UTF8
     $raw = [Console]::In.ReadToEnd()
-    if (-not $raw) { exit 0 }
+    if (-not $raw) { return $false }
     $in = $raw | ConvertFrom-Json
-    if ($in.agent_id) { exit 0 }
+    if ($in.agent_id) { return $false }
     $tp = $in.transcript_path
-    if (-not $tp -or -not (Test-Path -LiteralPath $tp)) { exit 0 }
+    if (-not $tp -or -not (Test-Path -LiteralPath $tp)) { return $false }
+    $Aud.entrada = $in
+    $Aud.tp = $tp
+    return $true
+}
 
-    # Solo el turno actual (desde el ultimo mensaje real del usuario), leido desde el final del archivo.
-    # El transcript se escribe asincrono: si el hook trae el ultimo mensaje del asistente y aun no esta, se espera y relee.
-    $lam = [string]$in.last_assistant_message
+# Solo el turno actual (desde el ultimo mensaje real del usuario), leido desde el final del archivo.
+# El transcript se escribe asincrono: si el hook trae el ultimo mensaje del asistente y aun no esta, se espera y relee.
+function Wait-TurnoCompleto($Aud) {
+    $lam = [string]$Aud.entrada.last_assistant_message
     $espera = Get-IntEnv 'AUDIT_ESPERA_MS' 3000
-    $firma = Get-FirmaArchivo $tp
-    $lineasTr = @(Get-TurnoActual $tp)
-    $lamEnTr = $false
-    if ($lam.Trim()) {
-        $lamEnTr = Test-UltimoTexto $lineasTr $lam
-        $reloj = [Diagnostics.Stopwatch]::StartNew()
-        while (-not $lamEnTr -and $reloj.ElapsedMilliseconds -lt $espera) {
-            Start-Sleep -Milliseconds 250
-            # Solo se relee y parsea si el archivo cambio (longitud/fecha)
-            $f2 = Get-FirmaArchivo $tp
-            if ($f2 -eq $firma) { continue }
-            $firma = $f2
-            $nuevo = @(Get-TurnoActual $tp)
-            if ($nuevo.Count -gt 0) { $lineasTr = $nuevo }
-            $lamEnTr = Test-UltimoTexto $lineasTr $lam
-        }
+    $firma = Get-FirmaArchivo $Aud.tp
+    $Aud.lineasTr = @(Get-TurnoActual $Aud.tp)
+    $Aud.lamEnTr = $false
+    if (-not $lam.Trim()) { return }
+    $Aud.lamEnTr = Test-UltimoTexto $Aud.lineasTr $lam
+    $reloj = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $Aud.lamEnTr -and $reloj.ElapsedMilliseconds -lt $espera) {
+        Start-Sleep -Milliseconds 250
+        # Solo se relee y parsea si el archivo cambio (longitud/fecha)
+        $f2 = Get-FirmaArchivo $Aud.tp
+        if ($f2 -eq $firma) { continue }
+        $firma = $f2
+        $nuevo = @(Get-TurnoActual $Aud.tp)
+        if ($nuevo.Count -gt 0) { $Aud.lineasTr = $nuevo }
+        $Aud.lamEnTr = Test-UltimoTexto $Aud.lineasTr $lam
     }
-    # Sin ningun mensaje de usuario: no se audita toda la sesion
-    if ($lineasTr.Count -eq 0) { exit 0 }
+}
 
+# Ids de agentes con <task-notification> en una linea cruda del turno
+function Add-Terminados($terminados, [string]$l) {
+    if (-not $l.Contains('tool-use-id')) { return }
+    $n = $l -replace '\\u003c', '<' -replace '\\u003e', '>'
+    if (-not $n.Contains('<status>')) { return }
+    foreach ($m in [regex]::Matches($n, '<tool-use-id>\s*([^<\s]+?)\s*</tool-use-id>')) { $terminados[$m.Groups[1].Value] = $true }
+}
+
+# Parsea las lineas del turno: entradas user/assistant y ids de agentes terminados. $false si no hay entradas
+function Read-EntradasTurno($Aud) {
     $entradas = New-Object System.Collections.ArrayList
-    $terminados = @{}   # ids de agentes con <task-notification> (lineas crudas del turno)
-    for ($i = 0; $i -lt $lineasTr.Count; $i++) {
-        $l = $lineasTr[$i]
-        if ($l.Contains('tool-use-id')) {
-            $n = $l -replace '\\u003c', '<' -replace '\\u003e', '>'
-            if ($n.Contains('<status>')) {
-                foreach ($m in [regex]::Matches($n, '<tool-use-id>\s*([^<\s]+?)\s*</tool-use-id>')) { $terminados[$m.Groups[1].Value] = $true }
-            }
-        }
+    $terminados = @{}
+    foreach ($l in $Aud.lineasTr) {
+        Add-Terminados $terminados $l
         if ($l -notmatch '"type":"(user|assistant)"') { continue }
         $e = ConvertFrom-LineaJson $l
         if ($e -and ($e.type -eq 'user' -or $e.type -eq 'assistant')) { [void]$entradas.Add($e) }
     }
-    if ($entradas.Count -eq 0) { exit 0 }
-    $inicio = 0
+    $Aud.entradas = $entradas
+    $Aud.terminados = $terminados
+    return ($entradas.Count -gt 0)
+}
 
-    $agentes = @{}
-    $lanz = New-Object System.Collections.ArrayList
-    $asyncIds = @{}
-    $bloqTextos = @()
-    $textoAsist = ''
-    $ultimoTexto = ''
-    $editados = @()
-    $trabajo = $false
-    $bloqueos = 0
-    $nEdit = 0
-    $nCmd = 0
-    $nLect = 0
-    $hizoCommit = $false
-    $avisado = $false
-    for ($i = $inicio; $i -lt $entradas.Count; $i++) {
-        $e = $entradas[$i]
-        if ($e.isSidechain -eq $true) { continue }
-        $c = $e.message.content
-        if ($c -is [string]) {
-            if ($e.type -eq 'assistant') { $textoAsist += "`n$c"; $ultimoTexto = $c }
-            continue
-        }
-        foreach ($b in @($c)) {
-            if ($e.type -eq 'assistant' -and $b.type -eq 'tool_use') {
-                if ($b.name -eq 'Agent' -or $b.name -eq 'Task') {
-                    $s = ([string]$b.input.subagent_type) -replace "^[^:]+:", ''
-                    if ($s) { $agentes[$s.ToLower()] = $true }
-                    if ($s -eq 'implementer') { $trabajo = $true }
-                    [void]$lanz.Add(@{ id = [string]$b.id; tipo = $s; descripcion = [string]$b.input.description })
-                }
-                elseif ($b.name -in @('Edit', 'Write', 'MultiEdit', 'NotebookEdit')) {
-                    $trabajo = $true
-                    # Solo cuenta como "debió delegar" si edita código (no .md de diseño/plan)
-                    $fp = [string]$b.input.file_path; if (-not $fp) { $fp = [string]$b.input.notebook_path }
-                    if ($fp) { $editados += $fp }
-                    if ($fp -and (Test-EsCodigo $fp)) { $nEdit++ }
-                }
-                elseif ($b.name -in @('Read', 'Grep', 'Glob')) { $nLect++ }
-                elseif ($b.name -in @('Bash', 'PowerShell')) {
-                    $cmd = [string]$b.input.command
-                    if ($cmd -match '\bgit\b[^\r\n|;&]*\scommit\b') { $hizoCommit = $true }
-                    $rutina = ($cmd.TrimStart() -match '^git(\s|$)') -or ($cmd.TrimStart() -match '^py -m unittest') -or ($cmd -like '*auditoria.ps1*')
-                    if (-not $rutina) {
-                        # Escribir archivos por shell (Set-Content, >, tee, heredoc, cp...) cuenta como trabajo, igual que Edit/Write
-                        $w = Get-EscrituraShell $cmd
-                        if ($w.destinos.Count -gt 0) {
-                            $trabajo = $true
-                            $esCod = $false
-                            foreach ($dd in $w.destinos) {
-                                if ($dd -notmatch '^\$') { $editados += $dd }
-                                if (Test-EsCodigo $dd) { $esCod = $true }
-                            }
-                            if ($esCod) { $nEdit++ } else { $nCmd++ }
-                        }
-                        else { $nCmd++ }
-                    }
-                }
-            }
-            elseif ($e.type -eq 'assistant' -and $b.type -eq 'text') { $textoAsist += "`n" + [string]$b.text; if (([string]$b.text).Trim()) { $ultimoTexto = [string]$b.text } }
-            elseif ($e.type -eq 'user' -and $b.type -eq 'tool_result') {
-                $tb = Get-TextoBloque $b.content
-                if (($b.is_error -eq $true -and $tb.Contains('[HOOK-BLOQUEO]')) -or $tb.TrimStart().StartsWith('[HOOK-BLOQUEO]')) {
-                    $bloqueos++
-                    $k = $tb.IndexOf('[HOOK-BLOQUEO]')
-                    $bloqTextos += $tb.Substring($k + 14).Trim()
-                }
-                if ($tb.Contains('Async agent launched')) { $asyncIds[[string]$b.tool_use_id] = $true }
-            }
-        }
+# --- Analisis del turno ------------------------------------------------------------------------
+
+function Add-Agente($Aud, $b) {
+    $s = ([string]$b.input.subagent_type) -replace "^[^:]+:", ''
+    if ($s) { $Aud.agentes[$s.ToLower()] = $true }
+    if ($s -eq 'implementer') { $Aud.trabajo = $true }
+    [void]$Aud.lanz.Add(@{ id = [string]$b.id; tipo = $s; descripcion = [string]$b.input.description })
+}
+
+function Add-Edicion($Aud, $b) {
+    $Aud.trabajo = $true
+    # Solo cuenta como "debió delegar" si edita código (no .md de diseño/plan)
+    $fp = [string]$b.input.file_path; if (-not $fp) { $fp = [string]$b.input.notebook_path }
+    if ($fp) { $Aud.editados += $fp }
+    if ($fp -and (Test-EsCodigo $fp)) { $Aud.nEdit += 1 }
+}
+
+# Escribir archivos por shell (Set-Content, >, tee, heredoc, cp...) cuenta como trabajo, igual que Edit/Write
+function Add-DestinosShell($Aud, $w) {
+    $Aud.trabajo = $true
+    $esCod = $false
+    foreach ($dd in $w.destinos) {
+        if ($dd -notmatch '^\$') { $Aud.editados += $dd }
+        if (Test-EsCodigo $dd) { $esCod = $true }
     }
+    if ($esCod) { $Aud.nEdit += 1 } else { $Aud.nCmd += 1 }
+}
 
+function Test-ComandoRutina([string]$cmd) {
+    return (($cmd.TrimStart() -match '^git(\s|$)') -or ($cmd.TrimStart() -match '^py -m unittest') -or ($cmd -like '*auditoria.ps1*'))
+}
+
+function Add-ComandoShell($Aud, $b) {
+    $cmd = [string]$b.input.command
+    if ($cmd -match '\bgit\b[^\r\n|;&]*\scommit\b') { $Aud.hizoCommit = $true }
+    if (Test-ComandoRutina $cmd) { return }
+    $w = Get-EscrituraShell $cmd
+    if ($w.destinos.Count -gt 0) { Add-DestinosShell $Aud $w }
+    else { $Aud.nCmd += 1 }
+}
+
+function Add-ToolUse($Aud, $b) {
+    if ($b.name -eq 'Agent' -or $b.name -eq 'Task') { Add-Agente $Aud $b }
+    elseif ($b.name -in @('Edit', 'Write', 'MultiEdit', 'NotebookEdit')) { Add-Edicion $Aud $b }
+    elseif ($b.name -in @('Read', 'Grep', 'Glob')) { $Aud.nLect += 1 }
+    elseif ($b.name -in @('Bash', 'PowerShell')) { Add-ComandoShell $Aud $b }
+}
+
+function Add-ToolResult($Aud, $b) {
+    $tb = Get-TextoBloque $b.content
+    if (($b.is_error -eq $true -and $tb.Contains('[HOOK-BLOQUEO]')) -or $tb.TrimStart().StartsWith('[HOOK-BLOQUEO]')) {
+        $Aud.bloqueos += 1
+        $k = $tb.IndexOf('[HOOK-BLOQUEO]')
+        $Aud.bloqTextos += $tb.Substring($k + 14).Trim()
+    }
+    if ($tb.Contains('Async agent launched')) { $Aud.asyncIds[[string]$b.tool_use_id] = $true }
+}
+
+function Add-TextoAsistente($Aud, [string]$texto) {
+    $Aud.textoAsist += "`n" + $texto
+    if ($texto.Trim()) { $Aud.ultimoTexto = $texto }
+}
+
+function Add-Entrada($Aud, $e) {
+    $c = $e.message.content
+    if ($c -is [string]) {
+        if ($e.type -eq 'assistant') { $Aud.textoAsist += "`n$c"; $Aud.ultimoTexto = $c }
+        return
+    }
+    foreach ($b in @($c)) {
+        if ($e.type -eq 'assistant' -and $b.type -eq 'tool_use') { Add-ToolUse $Aud $b }
+        elseif ($e.type -eq 'assistant' -and $b.type -eq 'text') { Add-TextoAsistente $Aud ([string]$b.text) }
+        elseif ($e.type -eq 'user' -and $b.type -eq 'tool_result') { Add-ToolResult $Aud $b }
+    }
+}
+
+function Read-Turno($Aud) {
+    foreach ($e in $Aud.entradas) {
+        if ($e.isSidechain -eq $true) { continue }
+        Add-Entrada $Aud $e
+    }
     # El hook trae el ultimo mensaje del asistente (el transcript puede no tenerlo aun): solo se suma si no esta ya
-    $lam = [string]$in.last_assistant_message
-    if ($lam.Trim() -and -not $lamEnTr) { $textoAsist += "`n$lam"; $ultimoTexto = $lam }
+    $lam = [string]$Aud.entrada.last_assistant_message
+    if ($lam.Trim() -and -not $Aud.lamEnTr) { $Aud.textoAsist += "`n$lam"; $Aud.ultimoTexto = $lam }
+}
 
-    # Agentes: en curso = lanzados en async sin task-notification
+# Agentes: en curso = lanzados en async sin task-notification
+function Resolve-Agentes($Aud) {
     $agList = @()
     $pendTipos = @()
-    foreach ($a in $lanz) {
-        $en = $asyncIds.ContainsKey($a.id) -and -not $terminados.ContainsKey($a.id)
+    foreach ($a in $Aud.lanz) {
+        $en = $Aud.asyncIds.ContainsKey($a.id) -and -not $Aud.terminados.ContainsKey($a.id)
         if ($en) { $pendTipos += $a.tipo }
         $agList += @{ tipo = $a.tipo; descripcion = $a.descripcion; estado = $(if ($en) { 'en_curso' } else { 'terminado' }) }
     }
-    $pend = $pendTipos.Count
+    $Aud.agList = $agList
+    $Aud.pendTipos = $pendTipos
+    $Aud.pend = $pendTipos.Count
+}
 
-    # Tamano de contexto: ultima respuesta del asistente (no sidechain) con usage
-    $ctx = 0
+# Tamano de contexto: ultima respuesta del asistente (no sidechain) con usage
+function Get-ContextoTokens($entradas) {
     for ($i = $entradas.Count - 1; $i -ge 0; $i--) {
         $e = $entradas[$i]
         if ($e.type -eq 'assistant' -and $e.isSidechain -ne $true -and $e.message.usage) {
             $u = $e.message.usage
-            $ctx = [long]$u.input_tokens + [long]$u.cache_read_input_tokens + [long]$u.cache_creation_input_tokens
-            break
+            return ([long]$u.input_tokens + [long]$u.cache_read_input_tokens + [long]$u.cache_creation_input_tokens)
         }
     }
-    # El aviso de memoria lo da el panel (umbrales contra el limite de compactacion); aqui solo se registra $ctx
-    $maxEdit = Get-IntEnv 'AUDIT_MAX_EDIT' 4
-    $maxCmd = Get-IntEnv 'AUDIT_MAX_CMD' 6
-    $avisos = @()
-    if ($nEdit -ge $maxEdit -or $nCmd -ge $maxCmd) { $avisos += "⚠️ El líder hizo $nEdit ediciones de código y $nCmd comandos directamente (debería delegar)" }
+    return [long]0
+}
 
-    $cwd = $in.cwd
+# El aviso de memoria lo da el panel (umbrales contra el limite de compactacion); aqui solo se registra el contexto
+function Get-AvisosLider($Aud) {
+    $Aud.maxEdit = Get-IntEnv 'AUDIT_MAX_EDIT' 4
+    $Aud.maxCmd = Get-IntEnv 'AUDIT_MAX_CMD' 6
+    $Aud.maxLect = Get-IntEnv 'AUDIT_MAX_LECTURAS' 5
+    $avisos = @()
+    if ($Aud.nEdit -ge $Aud.maxEdit -or $Aud.nCmd -ge $Aud.maxCmd) { $avisos += "⚠️ El líder hizo $($Aud.nEdit) ediciones de código y $($Aud.nCmd) comandos directamente (debería delegar)" }
+    $Aud.avisos = $avisos
+}
+
+function Get-CwdNormal($cwd) {
     if ($cwd) {
         $cwd = ($cwd -replace '/', '\').TrimEnd('\')
         if ($cwd -match '^[A-Za-z]:$') { $cwd += '\' }
     }
-    $archivos = @()
-    $est = @{}
-    $pasos = New-Pasos $est
-    $lineas = @('🔍 Auditoría (hook, no IA):')
-    if ($pend -gt 0) {
-        $lineas += "⏳ En curso: $pend agente(s) trabajando ($(@($pendTipos | Select-Object -Unique) -join ', '))"
-    }
-    if (-not $trabajo) {
-        if ($avisos.Count -eq 0 -and $pend -eq 0) {
-            Write-Registro 'sin_trabajo' @()
-            exit 0
-        }
-        $lineas += $avisos
-    }
-    else {
-    $git = $null
-    $codigoCambiado = $false
-    $sinCommit = 0
-    if ($cwd -and (Test-Path -LiteralPath $cwd)) {
-        $null = git -C $cwd rev-parse --is-inside-work-tree 2>$null
-        if ($LASTEXITCODE -eq 0) {
-            $st = @(git -C $cwd status --porcelain 2>$null | Where-Object { $_ })
-            $git = $st.Count
-            # Solo lo editado en este turno (Edit/Write/NotebookEdit) y dentro del repo del cwd
-            $top = [string](git -C $cwd rev-parse --show-toplevel 2>$null)
-            $top = ($top -replace '/', '\').TrimEnd('\')
-            foreach ($f0 in @($editados | Select-Object -Unique)) {
-                $f = Resolve-Archivo $f0 $cwd
-                if (-not $top -or -not $f.StartsWith($top + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
-                $archivos += $f.Substring($top.Length + 1)
-                if (Test-EsCodigo $f) { $codigoCambiado = $true }
-                if (@(git -C $cwd status --porcelain -- $f 2>$null | Where-Object { $_ }).Count -gt 0) { $sinCommit++ }
-            }
-        }
-    }
+    return $cwd
+}
 
-    foreach ($a in 'Explore', 'implementer', 'tester', 'reviewer') {
-        if ($agentes.ContainsKey($a.ToLower())) { $lineas += "✅ $a usado" }
+# --- Informe (lineas y pasos) ------------------------------------------------------------------
+
+# Estado git del cwd: numero de cambios pendientes, archivos editados en este turno y los que siguen sin commit
+function Get-EstadoGit($Aud) {
+    $cwd = $Aud.cwd
+    if (-not ($cwd -and (Test-Path -LiteralPath $cwd))) { return }
+    $null = git -C $cwd rev-parse --is-inside-work-tree 2>$null
+    if ($LASTEXITCODE -ne 0) { return }
+    $st = @(git -C $cwd status --porcelain 2>$null | Where-Object { $_ })
+    $Aud.git = $st.Count
+    # Solo lo editado en este turno (Edit/Write/NotebookEdit) y dentro del repo del cwd
+    $top = [string](git -C $cwd rev-parse --show-toplevel 2>$null)
+    $top = ($top -replace '/', '\').TrimEnd('\')
+    foreach ($f0 in @($Aud.editados | Select-Object -Unique)) {
+        $f = Resolve-Archivo $f0 $cwd
+        if (-not $top -or -not $f.StartsWith($top + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $Aud.archivos += $f.Substring($top.Length + 1)
+        if (Test-EsCodigo $f) { $Aud.codigoCambiado = $true }
+        if (@(git -C $cwd status --porcelain -- $f 2>$null | Where-Object { $_ }).Count -gt 0) { $Aud.sinCommit += 1 }
     }
-    if ($codigoCambiado -and $pend -eq 0) {
+}
+
+function Add-LineasAgentes($Aud) {
+    foreach ($a in 'Explore', 'implementer', 'tester', 'reviewer') {
+        if ($Aud.agentes.ContainsKey($a.ToLower())) { $Aud.lineas += "✅ $a usado" }
+    }
+    if ($Aud.codigoCambiado -and $Aud.pend -eq 0) {
         foreach ($a in 'tester', 'reviewer') {
-            if (-not $agentes.ContainsKey($a)) {
-                $rz = Get-Razon $textoAsist $a
-                if ($rz) { $lineas += "⚠️ No se usó $a (se cambió código) — según el director: $rz" }
-                else { $lineas += "❌ $a NO usado (se cambió código)" }
-            }
+            if ($Aud.agentes.ContainsKey($a)) { continue }
+            $rz = Get-Razon $Aud.textoAsist $a
+            if ($rz) { $Aud.lineas += "⚠️ No se usó $a (se cambió código) — según el director: $rz" }
+            else { $Aud.lineas += "❌ $a NO usado (se cambió código)" }
         }
     }
-    $maxLect = Get-IntEnv 'AUDIT_MAX_LECTURAS' 5
-    if ($nLect -ge $maxLect -and -not $agentes.ContainsKey('explore')) { $lineas += "⚠️ El líder leyó/buscó $nLect veces directamente (debería usar Explore)" }
-    if ($pend -eq 0) {
-        if ($null -eq $git) { $lineas += '⚠️ Sin git en esta carpeta' }
-        elseif ($sinCommit -eq 0) { $lineas += $(if ($hizoCommit) { '✅ Sin cambios pendientes (commit hecho)' } else { '✅ Sin cambios pendientes' }) }
-        else { $lineas += "❌ $sinCommit archivos sin commit" }
-    }
-    if ($bloqueos -gt 0) { $lineas += "⚠️ $bloqueos acción(es) bloqueada(s) por hooks" }
+    if ($Aud.nLect -ge $Aud.maxLect -and -not $Aud.agentes.ContainsKey('explore')) { $Aud.lineas += "⚠️ El líder leyó/buscó $($Aud.nLect) veces directamente (debería usar Explore)" }
+}
 
-    # Pasos estructurados para el panel
+function Add-LineasCommit($Aud) {
+    if ($null -eq $Aud.git) { $Aud.lineas += '⚠️ Sin git en esta carpeta' }
+    elseif ($Aud.sinCommit -eq 0) { $Aud.lineas += $(if ($Aud.hizoCommit) { '✅ Sin cambios pendientes (commit hecho)' } else { '✅ Sin cambios pendientes' }) }
+    else { $Aud.lineas += "❌ $($Aud.sinCommit) archivos sin commit" }
+}
+
+function Add-LineasGit($Aud) {
+    if ($Aud.pend -eq 0) { Add-LineasCommit $Aud }
+    if ($Aud.bloqueos -gt 0) { $Aud.lineas += "⚠️ $($Aud.bloqueos) acción(es) bloqueada(s) por hooks" }
+}
+
+function Test-AplicaPaso($Aud, $a) {
+    if ($a -eq 'Explore') { return ($Aud.nLect -ge $Aud.maxLect) }
+    if ($a -eq 'implementer') { return ($Aud.nEdit -ge $Aud.maxEdit) }
+    return ($Aud.codigoCambiado -and $Aud.pend -eq 0)
+}
+
+# Pasos estructurados para el panel
+function Set-PasosAuditoria($Aud) {
+    $est = @{}
     foreach ($a in 'Explore', 'implementer', 'tester', 'reviewer') {
-        $aplica = switch ($a) {
-            'Explore' { $nLect -ge $maxLect }
-            'implementer' { $nEdit -ge $maxEdit }
-            default { $codigoCambiado -and $pend -eq 0 }
-        }
-        $rz = if ($aplica) { Get-Razon $textoAsist $a } else { '' }
+        $aplica = Test-AplicaPaso $Aud $a
+        $rz = if ($aplica) { Get-Razon $Aud.textoAsist $a } else { '' }
         $mot = if ($rz) { $rz } elseif ($aplica) { 'sin usar' } else { '' }
-        $est[$a] = @((Get-EstadoPaso ($agentes.ContainsKey($a.ToLower())) $aplica $rz), $mot)
+        $est[$a] = @((Get-EstadoPaso ($Aud.agentes.ContainsKey($a.ToLower())) $aplica $rz), $mot)
     }
-    $hayPend = ($pend -eq 0) -and ($null -ne $git) -and ($sinCommit -gt 0)
-    $rzc = if ($hayPend) { Get-Razon $textoAsist 'commit' } else { '' }
-    $motc = if ($rzc) { $rzc } elseif ($hayPend) { "$sinCommit archivos sin commit" } else { '' }
-    $est['commit'] = @((Get-EstadoPaso ($hizoCommit -and ($pend -eq 0) -and ($null -ne $git) -and ($sinCommit -eq 0)) $hayPend $rzc), $motc)
-    $pasos = New-Pasos $est
+    $hayPend = ($Aud.pend -eq 0) -and ($null -ne $Aud.git) -and ($Aud.sinCommit -gt 0)
+    $rzc = if ($hayPend) { Get-Razon $Aud.textoAsist 'commit' } else { '' }
+    $motc = if ($rzc) { $rzc } elseif ($hayPend) { "$($Aud.sinCommit) archivos sin commit" } else { '' }
+    $est['commit'] = @((Get-EstadoPaso ($Aud.hizoCommit -and ($Aud.pend -eq 0) -and ($null -ne $Aud.git) -and ($Aud.sinCommit -eq 0)) $hayPend $rzc), $motc)
+    $Aud.pasos = New-Pasos $est
+}
 
-    if ($pend -eq 0) {
-    # Respaldo de configuracion
-    $cd = Get-ConfigDir
-    $rd = Get-RespaldoDir
-    $repoResp = if ($env:AUDIT_REPO_RESPALDO) { $env:AUDIT_REPO_RESPALDO } else { $rd }
-    if ($rd) {
-    $dif = @()
+# Archivos de configuracion que se respaldan (rutas relativas a la carpeta de config)
+function Get-ArchivosConfig($cd) {
     $rels = @('CLAUDE.md', 'settings.json')
     foreach ($sub in @(@('agents', '*.md'), @('hooks', '*.ps1'))) {
         $rels += @(Get-ChildItem -LiteralPath (Join-Path $cd $sub[0]) -Filter $sub[1] -File | ForEach-Object { "$($sub[0])\$($_.Name)" })
@@ -473,111 +526,201 @@ try {
     if (Test-Path -LiteralPath $modsDir) {
         $rels += @(Get-ChildItem -LiteralPath $modsDir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($cd.TrimEnd('\').Length + 1) } | Where-Object { ($_ -notmatch '(?i)(^|\\)node_modules(\\|$)') -and ($_ -notmatch '(?i)\.claude-plugin\\types(\\|$)') })
     }
-    foreach ($r in $rels) {
+    return $rels
+}
+
+function Get-DiferenciasRespaldo($cd, $rd) {
+    $dif = @()
+    foreach ($r in (Get-ArchivosConfig $cd)) {
         $a = Join-Path $cd $r; $b = Join-Path $rd $r
         if (-not (Test-Path -LiteralPath $a)) { continue }
         if (-not (Test-Path -LiteralPath $b) -or (Get-FileHash -LiteralPath $a).Hash -ne (Get-FileHash -LiteralPath $b).Hash) { $dif += (Split-Path $r -Leaf) }
     }
-    if ($dif.Count -eq 0) { $lineas += '✅ Respaldo de configuración al día' }
-    else { $lineas += "⚠️ Respaldo desactualizado: $($dif -join ', ')" }
-    if (@(git -C $repoResp status --porcelain 2>$null | Where-Object { $_ }).Count -gt 0) { $lineas += "⚠️ Respaldo sin commit en $repoResp" }
-    }
+    return $dif
+}
 
-    # Proyecto con codigo sin linter/hook (no se evalua la carpeta del propio respaldo ni una que la contenga)
-    $esRespaldo = $false
+function Add-LineasRespaldo($Aud) {
+    $cd = Get-ConfigDir
+    $rd = Get-RespaldoDir
+    $Aud.rd = $rd
+    $Aud.repoResp = if ($env:AUDIT_REPO_RESPALDO) { $env:AUDIT_REPO_RESPALDO } else { $rd }
+    if (-not $rd) { return }
+    $dif = @(Get-DiferenciasRespaldo $cd $rd)
+    if ($dif.Count -eq 0) { $Aud.lineas += '✅ Respaldo de configuración al día' }
+    else { $Aud.lineas += "⚠️ Respaldo desactualizado: $($dif -join ', ')" }
+    if (@(git -C $Aud.repoResp status --porcelain 2>$null | Where-Object { $_ }).Count -gt 0) { $Aud.lineas += "⚠️ Respaldo sin commit en $($Aud.repoResp)" }
+}
+
+# El cwd es la carpeta del propio respaldo o una que la contiene (no se evalua)
+function Test-EsCarpetaRespaldo($cwd, $rd, $repoResp) {
     foreach ($rp in @($rd, $repoResp)) {
         if (-not $rp -or -not $cwd) { continue }
         $rpn = ([string]$rp -replace '/', '\').TrimEnd('\')
-        if ($rpn -ieq $cwd.TrimEnd('\') -or $rpn.StartsWith($cwd.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { $esRespaldo = $true }
+        if ($rpn -ieq $cwd.TrimEnd('\') -or $rpn.StartsWith($cwd.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true }
     }
-    if ($cwd -and (Test-Path -LiteralPath $cwd) -and -not $esRespaldo -and ($cwd -notmatch '^[A-Za-z]:\\?$') -and ($cwd -notmatch '^[A-Za-z]:\\Users\\[^\\]+$')) {
-        $exts = $script:ExtCodigo
-        $hayCodigo = $false
-        $cola = New-Object System.Collections.Queue
-        $excluir = @('node_modules', '.git', 'build', 'dist', 'bin', 'obj', '.venv', 'venv', 'site-packages', 'Library', '__pycache__', '.godot', '.gradle', 'AppData')
-        $revisados = 0
-        $cola.Enqueue(@($cwd, 0))
-        while ($cola.Count -gt 0 -and -not $hayCodigo -and $revisados -lt 2000) {
-            $it = $cola.Dequeue()
-            foreach ($f in @(Get-ChildItem -LiteralPath $it[0] -Force)) {
-                if (++$revisados -gt 2000) { break }
-                if ($f.PSIsContainer) {
-                    if ($it[1] -lt 3 -and $f.Name -notin $excluir) { $cola.Enqueue(@($f.FullName, $it[1] + 1)) }
-                }
-                elseif ($exts -contains $f.Extension.ToLower()) { $hayCodigo = $true; break }
+    return $false
+}
+
+# Busqueda en anchura (profundidad 3, 2000 entradas) de un archivo de codigo
+function Test-HayCodigo($cwd) {
+    $exts = $script:ExtCodigo
+    $hayCodigo = $false
+    $cola = New-Object System.Collections.Queue
+    $excluir = @('node_modules', '.git', 'build', 'dist', 'bin', 'obj', '.venv', 'venv', 'site-packages', 'Library', '__pycache__', '.godot', '.gradle', 'AppData')
+    $revisados = 0
+    $cola.Enqueue(@($cwd, 0))
+    while ($cola.Count -gt 0 -and -not $hayCodigo -and $revisados -lt 2000) {
+        $it = $cola.Dequeue()
+        foreach ($f in @(Get-ChildItem -LiteralPath $it[0] -Force)) {
+            if (++$revisados -gt 2000) { break }
+            if ($f.PSIsContainer) {
+                if ($it[1] -lt 3 -and $f.Name -notin $excluir) { $cola.Enqueue(@($f.FullName, $it[1] + 1)) }
             }
-        }
-        if ($hayCodigo) {
-            $ps = Join-Path $cwd '.claude\settings.json'
-            $txt = if (Test-Path -LiteralPath $ps) { [IO.File]::ReadAllText($ps) } else { '' }
-            if ($txt -match 'Stop' -and $txt -match 'PostToolUse') { $lineas += '✅ Linter y hook de pruebas configurados' }
-            else { $lineas += '⚠️ Proyecto sin linter/hook de pruebas (.claude\settings.json)' }
+            elseif ($exts -contains $f.Extension.ToLower()) { $hayCodigo = $true; break }
         }
     }
-    }
+    return $hayCodigo
+}
 
-    $lineas += $avisos
-    if ($pend -eq 0 -and @($lineas | Where-Object { $_ -match '❌|⚠️' }).Count -eq 0) {
-        $lineas = @($lineas[0], '✅ Todo en orden') + @($lineas | Select-Object -Skip 1)
-    }
-    }
+# Proyecto con codigo sin linter/hook (no se evalua la carpeta del propio respaldo ni una que la contenga)
+function Add-LineaLinter($Aud) {
+    $cwd = $Aud.cwd
+    if (Test-EsCarpetaRespaldo $cwd $Aud.rd $Aud.repoResp) { return }
+    if (-not ($cwd -and (Test-Path -LiteralPath $cwd) -and ($cwd -notmatch '^[A-Za-z]:\\?$') -and ($cwd -notmatch '^[A-Za-z]:\\Users\\[^\\]+$'))) { return }
+    if (-not (Test-HayCodigo $cwd)) { return }
+    $ps = Join-Path $cwd '.claude\settings.json'
+    $txt = if (Test-Path -LiteralPath $ps) { [IO.File]::ReadAllText($ps) } else { '' }
+    if ($txt -match 'Stop' -and $txt -match 'PostToolUse') { $Aud.lineas += '✅ Linter y hook de pruebas configurados' }
+    else { $Aud.lineas += '⚠️ Proyecto sin linter/hook de pruebas (.claude\settings.json)' }
+}
 
-    # Aviso al lider: si falta algo (y no es un reintento del propio hook), se bloquea el Stop una vez
-    $faltan = @($pasos | Where-Object { $_.estado -eq 'falta' } | ForEach-Object { $_.paso })
-    $avisado = ($faltan.Count -gt 0) -and ($in.stop_hook_active -ne $true)
+# Informe cuando el lider hizo trabajo: lineas y pasos
+function Set-InformeTrabajo($Aud) {
+    Get-EstadoGit $Aud
+    Add-LineasAgentes $Aud
+    Add-LineasGit $Aud
+    Set-PasosAuditoria $Aud
+    if ($Aud.pend -eq 0) {
+        Add-LineasRespaldo $Aud
+        Add-LineaLinter $Aud
+    }
+    $Aud.lineas += $Aud.avisos
+    if ($Aud.pend -eq 0 -and @($Aud.lineas | Where-Object { $_ -match '❌|⚠️' }).Count -eq 0) {
+        $Aud.lineas = @($Aud.lineas[0], '✅ Todo en orden') + @($Aud.lineas | Select-Object -Skip 1)
+    }
+}
+
+# Arma $Aud.lineas y $Aud.pasos. $false si no hay nada que informar (se registra sin_trabajo)
+function Set-Informe($Aud) {
+    $Aud.lineas = @('🔍 Auditoría (hook, no IA):')
+    if ($Aud.pend -gt 0) {
+        $Aud.lineas += "⏳ En curso: $($Aud.pend) agente(s) trabajando ($(@($Aud.pendTipos | Select-Object -Unique) -join ', '))"
+    }
+    if ($Aud.trabajo) { Set-InformeTrabajo $Aud; return $true }
+    if ($Aud.avisos.Count -eq 0 -and $Aud.pend -eq 0) {
+        Write-Registro $Aud 'sin_trabajo' @()
+        return $false
+    }
+    $Aud.lineas += $Aud.avisos
+    return $true
+}
+
+# --- Bloqueo, registro, notificacion y salida ---------------------------------------------------
+
+function Test-TerminaPregunta($texto) {
+    return ([string]$texto).Trim().TrimEnd('*', '_', '"', ')', ' ').EndsWith('?')
+}
+
+# Aviso al lider: si falta algo (y no es un reintento del propio hook), se bloquea el Stop una vez
+function Resolve-Bloqueo($Aud) {
+    $faltan = @($Aud.pasos | Where-Object { $_.estado -eq 'falta' } | ForEach-Object { $_.paso })
+    $avisado = ($faltan.Count -gt 0) -and ($Aud.entrada.stop_hook_active -ne $true)
     # No bloquear si el asistente termina preguntando al usuario
-    if ($avisado -and ([string]$ultimoTexto).Trim().TrimEnd('*', '_', '"', ')', ' ').EndsWith('?')) { $avisado = $false }
+    if ($avisado -and (Test-TerminaPregunta $Aud.ultimoTexto)) { $avisado = $false }
     # Maximo un bloqueo por turno
-    $tsIni = [string]$entradas[$inicio].timestamp; if (-not $tsIni) { $tsIni = "idx$inicio" }
-    $sid = [string]$in.session_id; if (-not $sid) { $sid = [string]$tp }
-    $claveBloqueo = "$sid|$tsIni"
-    if ($avisado -and (Test-YaBloqueado $claveBloqueo)) { $avisado = $false }
+    $tsIni = [string]$Aud.entradas[0].timestamp; if (-not $tsIni) { $tsIni = 'idx0' }
+    $sid = [string]$Aud.entrada.session_id; if (-not $sid) { $sid = [string]$Aud.tp }
+    $Aud.claveBloqueo = "$sid|$tsIni"
+    if ($avisado -and (Test-YaBloqueado $Aud.claveBloqueo)) { $avisado = $false }
+    $Aud.faltan = $faltan
+    $Aud.avisado = $avisado
+}
 
-    Write-Registro $(if ($pend -gt 0) { 'en_curso' } else { 'terminado' }) @($lineas | Select-Object -Skip 1)
+# Titulo y XML del toast nativo
+function Get-ToastDatos($Aud) {
+    $cuerpo = @($Aud.lineas | Select-Object -Skip 1)
+    $mal = @($cuerpo | Where-Object { $_ -match '❌|⚠️' }).Count -gt 0
+    $carpeta = if ($Aud.cwd) { Split-Path $Aud.cwd.TrimEnd('\', '/') -Leaf } else { '' }
+    $icono = if ($mal) { '⚠️' } else { '🔍' }
+    $titulo = [Security.SecurityElement]::Escape("$icono Auditoría Claude — $carpeta")
+    $n1 = [Math]::Min(4, $cuerpo.Count)
+    $t1 = [Security.SecurityElement]::Escape(($cuerpo[0..($n1 - 1)] -join "`n"))
+    $xml = "<toast><visual><binding template=`"ToastGeneric`"><text>$titulo</text><text>$t1</text>"
+    if ($cuerpo.Count -gt 4) {
+        $t2 = [Security.SecurityElement]::Escape(($cuerpo[4..($cuerpo.Count - 1)] -join "`n"))
+        $xml += "<text>$t2</text>"
+    }
+    $xml += '</binding></visual></toast>'
+    return @{ titulo = $titulo; xml = $xml }
+}
 
-    # Notificacion toast nativa (la app de escritorio no muestra systemMessage)
+function Show-Toast($xml) {
+    $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+    $doc = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $doc.LoadXml($xml)
+    $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+    $toast = New-Object Windows.UI.Notifications.ToastNotification $doc
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)
+}
+
+# Notificacion toast nativa (la app de escritorio no muestra systemMessage)
+function Send-Toast($Aud) {
     $sinToast = $false
     try { $sinToast = [bool]$env:AUDIT_NO_TOAST -or (Test-Path -LiteralPath (Join-Path (Get-UserClaudeDir) 'auditoria\sin-notificacion')) }
     catch { Write-Verbose "ignorado (best effort): $_" }
-    if (-not $sinToast) {
-        try {
-            $cuerpo = @($lineas | Select-Object -Skip 1)
-            $mal = @($cuerpo | Where-Object { $_ -match '❌|⚠️' }).Count -gt 0
-            $carpeta = if ($cwd) { Split-Path $cwd.TrimEnd('\', '/') -Leaf } else { '' }
-            $icono = if ($mal) { '⚠️' } else { '🔍' }
-            $titulo = [Security.SecurityElement]::Escape("$icono Auditoría Claude — $carpeta")
-            $n1 = [Math]::Min(4, $cuerpo.Count)
-            $t1 = [Security.SecurityElement]::Escape(($cuerpo[0..($n1 - 1)] -join "`n"))
-            $xml = "<toast><visual><binding template=`"ToastGeneric`"><text>$titulo</text><text>$t1</text>"
-            if ($cuerpo.Count -gt 4) {
-                $t2 = [Security.SecurityElement]::Escape(($cuerpo[4..($cuerpo.Count - 1)] -join "`n"))
-                $xml += "<text>$t2</text>"
-            }
-            $xml += '</binding></visual></toast>'
-            if ($env:AUDIT_TOAST_LOG) {
-                # modo prueba: registrar en vez de mostrar
-                [IO.File]::AppendAllText($env:AUDIT_TOAST_LOG, $titulo + "`n")
-            }
-            else {
-                $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
-                $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
-                $doc = New-Object Windows.Data.Xml.Dom.XmlDocument
-                $doc.LoadXml($xml)
-                $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
-                $toast = New-Object Windows.UI.Notifications.ToastNotification $doc
-                [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)
-            }
+    if ($sinToast) { return }
+    try {
+        $t = Get-ToastDatos $Aud
+        if ($env:AUDIT_TOAST_LOG) {
+            # modo prueba: registrar en vez de mostrar
+            [IO.File]::AppendAllText($env:AUDIT_TOAST_LOG, $t.titulo + "`n")
         }
-        catch { Write-Verbose "ignorado (best effort): $_" }
+        else { Show-Toast $t.xml }
     }
+    catch { Write-Verbose "ignorado (best effort): $_" }
+}
 
-    $salida = [ordered]@{ systemMessage = ($lineas -join "`n") }
-    if ($avisado) {
-        Set-Bloqueado $claveBloqueo
+function Write-Salida($Aud) {
+    $salida = [ordered]@{ systemMessage = ($Aud.lineas -join "`n") }
+    if ($Aud.avisado) {
+        Set-Bloqueado $Aud.claveBloqueo
         $salida['decision'] = 'block'
-        $salida['reason'] = "Auditor: falta $($faltan -join ', '). Complétalos o escribe una línea ``Sin <paso>: <razón>`` (ej. ``Sin tester: cambio mínimo``)."
+        $salida['reason'] = "Auditor: falta $($Aud.faltan -join ', '). Complétalos o escribe una línea ``Sin <paso>: <razón>`` (ej. ``Sin tester: cambio mínimo``)."
     }
     $salida | ConvertTo-Json -Compress
-    exit 0
 }
-catch { exit 0 }
+
+function Invoke-Auditoria {
+    $Aud = New-EstadoAuditoria
+    if (-not (Read-EntradaHook $Aud)) { return }
+    Wait-TurnoCompleto $Aud
+    # Sin ningun mensaje de usuario: no se audita toda la sesion
+    if ($Aud.lineasTr.Count -eq 0) { return }
+    if (-not (Read-EntradasTurno $Aud)) { return }
+    Read-Turno $Aud
+    Resolve-Agentes $Aud
+    $Aud.ctx = Get-ContextoTokens $Aud.entradas
+    Get-AvisosLider $Aud
+    $Aud.cwd = Get-CwdNormal $Aud.entrada.cwd
+    $Aud.pasos = New-Pasos @{}
+    if (-not (Set-Informe $Aud)) { return }
+    Resolve-Bloqueo $Aud
+    Write-Registro $Aud $(if ($Aud.pend -gt 0) { 'en_curso' } else { 'terminado' }) @($Aud.lineas | Select-Object -Skip 1)
+    Send-Toast $Aud
+    Write-Salida $Aud
+}
+
+try { Invoke-Auditoria }
+catch { Write-Verbose "ignorado (best effort): $_" }
+exit 0

@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.1.3] - 2026-12-05
+
+### Cambiado
+- Refactor de complejidad (sin cambio de comportamiento): `auditoria.ps1` dividido en funciones pequeñas (era 166 de complejidad), y `Get-EscrituraShell` (comun.ps1), `guardia.ps1`, `Get-TurnoActual` y `alarma-lectura.ps1` también; todo queda en 15 o menos.
+- Herramientas de lint: el límite de complejidad por defecto baja a 15 y se excluyen las pruebas `probar-*.ps1`.
+
 ## [0.1.2] - 2026-12-05
 
 ### Cambiado

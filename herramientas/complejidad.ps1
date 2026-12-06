@@ -2,16 +2,18 @@
 # Complejidad = 1 + if/elseif/for/foreach/while/do/cada clausula de switch/catch/trap/-and/-or.
 # Cuenta tambien dentro de scriptblocks anidados (ForEach-Object {}, etc.) sin contar dos veces las funciones internas.
 # El codigo fuera de funciones se mide como la unidad "<script>". LINT_VER_TODAS=1 lista todas las unidades por stderr.
+# Se excluyen las pruebas (pruebas/probar-*.ps1): son scripts lineales largos de casos; siguen pasando por PSScriptAnalyzer.
 param([string[]]$Ruta = @('.'), [int]$Max = 0)
 $ErrorActionPreference = 'Stop'
 if ($Max -le 0) {
-  $Max = 166
+  $Max = 15
   if ($env:LINT_MAX_COMPLEJIDAD -match '^\d+$') { $Max = [int]$env:LINT_MAX_COMPLEJIDAD }
 }
 $archivos = foreach ($r in $Ruta) {
   if (Test-Path -LiteralPath $r -PathType Container) { Get-ChildItem -LiteralPath $r -Recurse -Filter *.ps1 | Where-Object { $_.FullName -notmatch '[\\/](node_modules|\.git)[\\/]' } }
   else { Get-Item -LiteralPath $r }
 }
+$archivos = @($archivos | Where-Object { $_.Name -notmatch '^probar-.*.ps1$' })
 $tipos = @(
   'IfStatementAst', 'ForStatementAst', 'ForEachStatementAst', 'WhileStatementAst',
   'DoWhileStatementAst', 'DoUntilStatementAst', 'CatchClauseAst', 'TrapStatementAst'
