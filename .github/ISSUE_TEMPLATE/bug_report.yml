@@ -1,0 +1,35 @@
+name: Bug report / Reportar un problema
+description: Report a problem with the plugin / Reporta un problema con el plugin
+labels: ["bug"]
+body:
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version / Versión del plugin
+      placeholder: "0.3.1"
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version / Versión de Windows
+      placeholder: "Windows 11 23H2"
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened / Qué pasó
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Pasos para repetirlo
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected / Qué esperabas
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy / Privacidad
+      options:
+        - label: I removed personal paths, tokens and conversation excerpts / Quité rutas personales, tokens y trozos de conversaciones
+          required: true

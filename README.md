@@ -148,3 +148,7 @@ Open an issue in the repository (or a private advisory if it is a security matte
 ## License
 
 MIT, see `LICENSE`. Change history in [CHANGELOG.md](CHANGELOG.md); how to report vulnerabilities in [SECURITY.md](SECURITY.md).
+
+## Report a problem
+
+Open an issue: https://github.com/escarber9/agent-director/issues/new/choose. Do not include personal data (paths, tokens, conversation excerpts); see [SECURITY.md](SECURITY.md).

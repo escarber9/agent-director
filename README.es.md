@@ -148,3 +148,7 @@ Abre una incidencia en el repositorio (o un aviso privado si es de seguridad, ve
 ## Licencia
 
 MIT, ver `LICENSE`. Historial de cambios en [CHANGELOG.md](CHANGELOG.md); cómo reportar vulnerabilidades en [SECURITY.md](SECURITY.md).
+
+## Reportar un problema
+
+Abre una incidencia: https://github.com/escarber9/agent-director/issues/new/choose. No incluyas datos personales (rutas, tokens, trozos de conversaciones); ver [SECURITY.md](SECURITY.md).

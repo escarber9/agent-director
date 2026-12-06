@@ -18,3 +18,5 @@ On install, the CLI may show `5 userConfig options not yet set`. This is not an 
 When reporting issues, do not include personal paths, tokens or pieces of conversations.
 
 The plugin is in Spanish and English; pick the language with the `audit_idioma` option (variable `AUDIT_IDIOMA`, `es`/`en`; automatic from the Windows language if not set). The panel and the 5 h limit pause depend on the desktop app's panel/mods (which writes `limite.json`); in the CLI without that they stay inactive. Hooks use `-ExecutionPolicy Bypass`, which covers the PowerShell execution policy. To turn off the lead's guard (screen/browser, line limit, no resume) set the `audit_guardia` option to 0 (or `AUDIT_GUARDIA=0`); the large-read block is turned off with `AUDIT_LECTURA_KB=0`. Each block message says how to adjust it.
+
+Report a problem: https://github.com/escarber9/agent-director/issues/new/choose
