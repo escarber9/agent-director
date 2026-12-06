@@ -12,6 +12,7 @@ Un plugin de Claude Code para trabajar con un flujo de "director":
 - **Auditor** (`auditoria.ps1`, hook `Stop`): al terminar cada turno revisa que se hayan hecho los pasos esperados (agentes usados, pruebas, revisión, commit) y bloquea una vez para avisar si falta alguno. Escribe un registro que lee el panel.
 - **Guardia** (`guardia.ps1`, `alarma-lectura.ps1`, hooks `PreToolUse`): avisa o bloquea cuando el director lee archivos grandes o escribe/edita demasiado en vez de delegar.
 - **No reanudar** (`no-reanudar.ps1`): bloquea `SendMessage` a agentes ya creados (arrastran toda su historia); se lanza uno nuevo.
+- **Pausa por límite** (`limite.ps1`, hook `PreToolUse`): cuando el uso del límite de 5 h pasa del umbral (defecto 90 %), bloquea todo salvo guardar el avance (`PLAN.md`/`PROGRESO.md`, git y la skill `guardar-progreso`) y avisa la hora de reinicio.
 - **Panel**: un panel lateral con el estado del flujo, agentes activos, avisos, contexto y caché.
 - **Skill `/flujo-director:guardar-progreso`**: guarda el avance en `PLAN.md` y `PROGRESO.md` para retomar en otra sesión.
 
@@ -35,7 +36,7 @@ Dentro de una sesión de Claude Code:
 /plugin install flujo-director@flujo-director
 ```
 
-Al instalar, la CLI puede mostrar `3 userConfig options not yet set`. No es un error: las tres opciones son opcionales y, si no las tocas, valen 60/80/90 (caché en minutos, aviso de chat largo y cambio de chat). Se ajustan con `/config` o con `/plugin configure flujo-director@flujo-director`.
+Al instalar, la CLI puede mostrar `4 userConfig options not yet set`. No es un error: las cuatro opciones son opcionales y, si no las tocas, valen 60/80/90/90 (caché en minutos, aviso de chat largo, cambio de chat y pausa por límite). Se ajustan con `/config` o con `/plugin configure flujo-director@flujo-director`.
 
 En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `escarber9/flujo-director`, y después Add plugin.
 
@@ -55,13 +56,16 @@ Se definen como variables de entorno (por ejemplo en `env` de `settings.json`). 
 | `AUDIT_CACHE_MIN` | 60 | Minutos de vida de la caché de prompts (aviso del panel) |
 | `AUDIT_CTX_AVISO` | 80 | % de contexto para el aviso (amarillo) |
 | `AUDIT_CTX_CAMBIO` | 90 | % de contexto para el cambio de sesión (rojo) |
+| `AUDIT_LIMITE_PAUSA` | 90 | % del límite de 5 h desde el que se pausa el trabajo (0 = apagado) |
+| `AUDIT_LIMITE_VIGENCIA_MIN` | 15 | Minutos de vigencia del estado del límite; si es más viejo, no se bloquea |
 
-Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan sin variables de entorno, como opciones del plugin (`userConfig` de `plugin.json`): ábrelas en `/config` (filas "Minutos de vida de la caché", "Aviso de chat largo (%)", "Cambiar de chat (%)") o en `settings.json` bajo `pluginConfigs["flujo-director"].options` con las claves `audit_cache_min`, `audit_ctx_aviso` y `audit_ctx_cambio`. Si una opción se deja vacía, se usa la variable de entorno y, si tampoco está, el valor por defecto. El aviso debe ser menor que el cambio; si no, se usan los dos por defecto (80/90). Si el panel no refleja el cambio, abre un chat nuevo.
+Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan sin variables de entorno, como opciones del plugin (`userConfig` de `plugin.json`): ábrelas en `/config` (filas "Minutos de vida de la caché", "Aviso de chat largo (%)", "Cambiar de chat (%)") o en `settings.json` bajo `pluginConfigs["flujo-director"].options` con las claves `audit_cache_min`, `audit_ctx_aviso` y `audit_ctx_cambio`. También está `audit_limite_pausa` ("Pausa por límite de 5 h (%)"), que manda sobre la variable `AUDIT_LIMITE_PAUSA`. Si una opción se deja vacía, se usa la variable de entorno y, si tampoco está, el valor por defecto. El aviso debe ser menor que el cambio; si no, se usan los dos por defecto (80/90). Si el panel no refleja el cambio, abre un chat nuevo.
 
 Opcionales:
 
 - `GUARDIA_MAX_LINEAS`: alias de `AUDIT_MAX_LINEAS` (defecto 10); si ambas existen, manda `AUDIT_MAX_LINEAS`.
 - `AUDIT_REGISTRO`: ruta del archivo de registro (defecto `<carpeta de configuración>\auditoria\registro.jsonl`). El log de lecturas `lectura-log.txt` se guarda en la misma carpeta.
+- `AUDIT_LIMITE`: ruta del estado del límite (defecto `<carpeta de configuración>\auditoria\limite.json`); lo escribe el panel y lo lee `limite.ps1`.
 - `AUDIT_NO_TOAST`: con cualquier valor no vacío apaga la notificación toast de Windows del auditor (defecto: la muestra). Equivale a crear el archivo vacío `auditoria\sin-notificacion` en la carpeta de configuración del usuario (`%CLAUDE_CONFIG_DIR%` o `%USERPROFILE%\.claude`).
 - `AUDIT_RESPALDO`: carpeta de respaldo de la configuración; sin ella el aviso de respaldo queda apagado (defecto: apagado).
 - `AUDIT_REPO_RESPALDO`: carpeta del repositorio git donde se comprueba que el respaldo no tenga cambios sin commit (defecto: el valor de `AUDIT_RESPALDO`).
@@ -109,10 +113,14 @@ El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; b�
 
 ## Desarrollo
 
-- Pruebas de los hooks: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (auditoria, guardia, hook, no-reanudar, version).
+- Pruebas de los hooks: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (auditoria, guardia, hook, limite, no-reanudar, version).
 - Pruebas del panel: `cd plugins\flujo-director; claude plugin test .`
 - Validación: `claude plugin validate .` y `claude plugin validate plugins\flujo-director`.
-- Lint de los .ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientaslint.ps1` (PSScriptAnalyzer + complejidad; requiere `Install-Module PSScriptAnalyzer -Scope CurrentUser`).
+- Lint de los .ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1` (PSScriptAnalyzer + complejidad; requiere `Install-Module PSScriptAnalyzer -Scope CurrentUser`).
+
+## Reportar problemas
+
+Abre una incidencia en el repositorio (o un aviso privado si es de seguridad, ver [SECURITY.md](SECURITY.md)). No incluyas rutas personales (por ejemplo `C:\Users\<tu usuario>`), tokens, claves ni trozos de conversaciones o transcripts; recórtalos o reemplázalos.
 
 ## Licencia
 

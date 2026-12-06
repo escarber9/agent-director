@@ -2,6 +2,9 @@ import { expect, test } from 'claude-code/testing'
 
 import {
   rutaRegistro,
+  rutaLimite,
+  reinicioCincoHoras,
+  debeEscribirLimite,
   debeCancelarRelojCache,
   cacheAlAbrir,
   armarLineas,
@@ -665,4 +668,30 @@ test('valorAjuste alimenta minutosCache y umbralesCtx', () => {
     cambioPct: valorAjuste('AUDIT_CTX_CAMBIO', { audit_ctx_cambio: 85 }, undefined),
   })
   expect(u).toEqual({ avisoPct: 70, cambioPct: 85 })
+})
+
+test('ruta del límite: env, junto al registro y respaldo', async () => {
+  const R = '.claude/auditoria/limite.json'
+  expect(rutaLimite({ AUDIT_LIMITE: 'X/l.json', USERPROFILE: 'C:/u' }, R)).toBe('X/l.json')
+  expect(rutaLimite({ AUDIT_REGISTRO: 'X/r.jsonl', USERPROFILE: 'C:/u' }, R)).toBe('C:/u/.claude/auditoria/limite.json')
+  expect(rutaLimite({ CLAUDE_CONFIG_DIR: 'D:/cfg/' }, R)).toBe('D:/cfg/auditoria/limite.json')
+  expect(rutaLimite({ HOME: '/home/a' }, R)).toBe('/home/a/.claude/auditoria/limite.json')
+  expect(rutaLimite(undefined, R)).toBe(R)
+})
+
+test('reinicio de 5 h: resetsAt válido o null', async () => {
+  const iso = '2026-12-05T18:00:00.000Z'
+  expect(reinicioCincoHoras([{ kind: 'seven_day', percentUsed: 1, resetsAt: 'x' }, { kind: 'five_hour', percentUsed: 5, resetsAt: iso }])).toBe(iso)
+  expect(reinicioCincoHoras([{ kind: 'five_hour', percentUsed: 5 }])).toBe(null)
+  expect(reinicioCincoHoras([{ kind: 'five_hour', percentUsed: 5, resetsAt: 'no-fecha' }])).toBe(null)
+  expect(reinicioCincoHoras(undefined)).toBe(null)
+})
+
+test('escribir límite: primera vez, cambio y refresco de 5 min', async () => {
+  const base = { pct: 50, reinicio: 'A', ts: 1_000_000 }
+  expect(debeEscribirLimite(undefined, base)).toBe(true)
+  expect(debeEscribirLimite(base, { ...base, ts: base.ts + 1000 })).toBe(false)
+  expect(debeEscribirLimite(base, { ...base, pct: 51, ts: base.ts + 1000 })).toBe(true)
+  expect(debeEscribirLimite(base, { ...base, reinicio: 'B', ts: base.ts + 1000 })).toBe(true)
+  expect(debeEscribirLimite(base, { ...base, ts: base.ts + 5 * 60_000 })).toBe(true)
 })
