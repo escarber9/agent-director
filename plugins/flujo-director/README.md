@@ -1,18 +1,20 @@
 # flujo-director (plugin)
 
-Plugin de Claude Code (Windows + PowerShell 5.1): director que delega en los agentes Explore, implementer, tester y reviewer; auditor de fin de turno que exige pasos, guardia de lecturas y escrituras, bloqueo de reanudar subagentes, skill `guardar-progreso` y panel de auditoría. Ver el README de la raíz del repositorio para instalación, variables `AUDIT_*` y límites. Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan en `/config` como opciones del plugin (`audit_cache_min`, `audit_ctx_aviso`, `audit_ctx_cambio`; defectos 60/80/90); la variable de entorno queda de respaldo. La pausa por límite de 5 h (`audit_limite_pausa`, defecto 90, 0 = apagado) bloquea el trabajo al pasar el umbral salvo guardar el avance. La regla de director se entrega sola al empezar cada chat (hook `director.ps1`); se desactiva con la opción `director_auto` = 0 (o `DIRECTOR_AUTO=0`).
+**English** | [Español](README.es.md)
 
-**Qué trae y qué no.** Trae 4 agentes con modelo fijo (Explore y tester en Haiku, implementer y reviewer en Sonnet; se cambian en `model:` de `agents\*.md`), regla de director al iniciar cada chat, guardia, no-reanudar, auditor de fin de turno, pausa por límite de 5 h y panel (estos dos requieren la app de escritorio) y la skill `guardar-progreso`. No trae commits automáticos, linter/hooks por proyecto, respaldos de archivos pesados, revisión del consumo ni reglas de idioma: ponlos en tu CLAUDE.md (ver "Reglas sugeridas" en el README de la raíz). Requiere Windows con PowerShell 5.1; el líder es el modelo que elijas en la app (se recomienda el más capaz).
+Claude Code plugin (Windows + PowerShell 5.1): a director that delegates to the Explore, implementer, tester and reviewer agents; an end-of-turn auditor that requires steps, a guard for reads and writes, a block on resuming subagents, the `guardar-progreso` skill and an audit panel. See the repository root README for installation, `AUDIT_*` variables and limits. The three panel ones (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) are adjusted in `/config` as plugin options (`audit_cache_min`, `audit_ctx_aviso`, `audit_ctx_cambio`; defaults 60/80/90); the environment variable is the fallback. The 5 h limit pause (`audit_limite_pausa`, default 90, 0 = off) blocks work once the threshold is passed, except for saving progress. The director rule is delivered automatically at the start of every chat (`director.ps1` hook); turn it off with the `director_auto` option = 0 (or `DIRECTOR_AUTO=0`).
 
-## Instalación
+**What's included and what's not.** Included: 4 agents with a fixed model (Explore and tester on Haiku, implementer and reviewer on Sonnet; change them in `model:` in `agents\*.md`), a director rule at the start of every chat, the guard, no-resume, the end-of-turn auditor, the 5 h limit pause and the panel (these last two require the desktop app) and the `guardar-progreso` skill. Not included: automatic commits, per-project linter/hooks, backups of heavy files, usage checks or language rules: put them in your CLAUDE.md (see "Suggested rules" in the root README). Requires Windows with PowerShell 5.1; the lead is the model you choose in the app (the most capable one is recommended).
+
+## Installation
 
 ```
 /plugin marketplace add escarber9/flujo-director
 /plugin install flujo-director@flujo-director
 ```
 
-Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: todas tienen valor por defecto (60/80/90/90/1) y se ajustan con `/config` o `/plugin configure flujo-director@flujo-director`.
+On install, the CLI may show `5 userConfig options not yet set`. This is not an error: all of them have a default value (60/80/90/90/1) and are adjusted with `/config` or `/plugin configure flujo-director@flujo-director`.
 
-Al reportar problemas, no incluyas rutas personales, tokens ni trozos de conversaciones.
+When reporting issues, do not include personal paths, tokens or pieces of conversations.
 
-Escrito en español. El panel y la pausa por límite de 5 h dependen del panel/mods de la app de escritorio (que escribe `limite.json`); en la CLI sin eso quedan inactivos. Los hooks usan `-ExecutionPolicy Bypass`, que cubre la política de ejecución de PowerShell. Para apagar la guardia del líder (pantalla/navegador, límite de líneas, no reanudar) pon la opción `audit_guardia` en 0 (o `AUDIT_GUARDIA=0`); el bloqueo de lecturas grandes se apaga con `AUDIT_LECTURA_KB=0`. Cada mensaje de bloqueo dice cómo ajustarlo.
+The plugin is in Spanish and English; pick the language with the `audit_idioma` option (variable `AUDIT_IDIOMA`, `es`/`en`; automatic from the Windows language if not set). The panel and the 5 h limit pause depend on the desktop app's panel/mods (which writes `limite.json`); in the CLI without that they stay inactive. Hooks use `-ExecutionPolicy Bypass`, which covers the PowerShell execution policy. To turn off the lead's guard (screen/browser, line limit, no resume) set the `audit_guardia` option to 0 (or `AUDIT_GUARDIA=0`); the large-read block is turned off with `AUDIT_LECTURA_KB=0`. Each block message says how to adjust it.
