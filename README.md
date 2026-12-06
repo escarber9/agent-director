@@ -2,145 +2,149 @@
 
 [![CI](https://github.com/escarber9/flujo-director/actions/workflows/ci.yml/badge.svg)](https://github.com/escarber9/flujo-director/actions/workflows/ci.yml)
 
-**English summary.** A Claude Code plugin (marketplace included) for Windows + PowerShell 5.1. A strong "director" model plans and decides, and delegates work to four agents (Explore reads, implementer writes, tester runs, reviewer reviews). Hooks add an end-of-turn auditor that requires the expected steps (tester/reviewer/commit...), a guard that limits oversized reads and writes, a block on resuming subagents, and a side panel that shows the audit. Install: `claude plugin marketplace add escarber9/flujo-director`, then `claude plugin install flujo-director@flujo-director`. Windows only; the panel uses mod APIs that may change.
+**English** | [Español](README.es.md)
 
-## Qué trae y qué no
+## What's included and what's not
 
-Un plugin de Claude Code para trabajar con un flujo de "director": un modelo capaz planea y decide, y delega en agentes.
+A Claude Code plugin (marketplace included) for a "director" workflow: a capable model plans and decides, and delegates work to agents.
 
-**Trae:**
+**Included:**
 
-- **4 agentes con modelo fijo**: `flujo-director:Explore` (lee) y `flujo-director:tester` (prueba) en Haiku; `flujo-director:implementer` (escribe) y `flujo-director:reviewer` (revisa) en Sonnet. Para cambiarlos, edita `model:` en `agents\*.md`.
-- **Regla de director** al iniciar cada chat (`director.md`; opción `director_auto`).
-- **Guardia** (`guardia.ps1`, `alarma-lectura.ps1`; opción `audit_guardia`): avisa o bloquea lecturas grandes y escrituras excesivas del líder. **No reanudar** (`no-reanudar.ps1`): bloquea `SendMessage` a agentes ya creados.
-- **Auditor** (`auditoria.ps1`, hook `Stop`): al terminar cada turno revisa que se hicieron los pasos esperados y avisa una vez si falta alguno.
-- **Pausa por límite de 5 h** (`limite.ps1`) y **panel** lateral: requieren la app de escritorio de Claude.
-- **Skill `/flujo-director:guardar-progreso`**: guarda el avance en `PLAN.md` y `PROGRESO.md`.
+- **4 agents with a fixed model**: `flujo-director:Explore` (reads) and `flujo-director:tester` (runs tests) on Haiku; `flujo-director:implementer` (writes) and `flujo-director:reviewer` (reviews) on Sonnet. To change them, edit `model:` in `agents\*.md`.
+- **Director rule** at the start of every chat (`director.md`; option `director_auto`).
+- **Guard** (`guardia.ps1`, `alarma-lectura.ps1`; option `audit_guardia`): warns about or blocks large reads and excessive writes by the lead. **No resume** (`no-reanudar.ps1`): blocks `SendMessage` to agents that already exist.
+- **Auditor** (`auditoria.ps1`, `Stop` hook): at the end of each turn it checks that the expected steps were done and warns once if any is missing.
+- **5-hour limit pause** (`limite.ps1`) and a side **panel**: both require the Claude desktop app.
+- **Skill `/flujo-director:guardar-progreso`**: saves progress in `PLAN.md` and `PROGRESO.md`.
 
-**No trae** (ponlo en tu propio CLAUDE.md si lo quieres; ver "Reglas sugeridas para tu CLAUDE.md"): commits automáticos, configurar linter y hooks por proyecto, respaldos de archivos pesados, revisión periódica del consumo y reglas de idioma.
+**Not included** (put it in your own CLAUDE.md if you want it; see "Suggested rules for your CLAUDE.md"): automatic commits, per-project linter and hook setup, backups of heavy files, periodic usage checks and language rules.
 
-## Requisitos
+## Requirements
 
-- Windows con PowerShell 5.1 (`powershell`). Los textos del plugin están en español.
-- El líder es el modelo que elijas en la app; se recomienda el más capaz.
-- Claude Code (CLI) o la app de escritorio. El panel necesita una versión con soporte de mods.
-- `git` en el PATH (el auditor comprueba cambios sin commit).
+- Windows with PowerShell 5.1 (`powershell`). Windows only; the panel uses mod APIs that may change.
+- The lead is the model you choose in the app; the most capable one is recommended.
+- Claude Code (CLI) or the desktop app. The panel needs a version with mod support.
+- `git` in the PATH (the auditor checks for uncommitted changes).
 
-## Instalación
+## Installation
 
 ```
 claude plugin marketplace add escarber9/flujo-director
 claude plugin install flujo-director@flujo-director
 ```
 
-Dentro de una sesión de Claude Code:
+Inside a Claude Code session:
 
 ```
 /plugin marketplace add escarber9/flujo-director
 /plugin install flujo-director@flujo-director
 ```
 
-Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: todas tienen valor por defecto y no hace falta configurarlas; si no las tocas, valen 60/80/90/90/1 (caché en minutos, aviso de chat largo, cambio de chat, pausa por límite y regla de director automática). Se ajustan con `/config` o con `/plugin configure flujo-director@flujo-director`.
+On install, the CLI may show `5 userConfig options not yet set`. This is not an error: all of them have a default value and need no configuration; if you leave them alone they are 60/80/90/90/1 (cache minutes, long-chat warning, chat switch, limit pause and automatic director rule). Adjust them with `/config` or `/plugin configure flujo-director@flujo-director`.
 
-En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `escarber9/flujo-director`, y después Add plugin.
+In the desktop app: + next to the text box, Plugins, Add marketplace with `escarber9/flujo-director`, then Add plugin.
 
-## Variables AUDIT_*
+## Language
 
-Se definen como variables de entorno (por ejemplo en `env` de `settings.json`). Valores por defecto:
+The plugin is available in Spanish and English (agents, skill, messages, panel and documentation). Pick the language with the `audit_idioma` option (variable `AUDIT_IDIOMA`, values `es`/`en`). If it is not set, it is chosen automatically from the Windows display language.
 
-| Variable | Defecto | Efecto |
+## AUDIT_* variables
+
+Defined as environment variables (for example in `env` in `settings.json`). Defaults:
+
+| Variable | Default | Effect |
 | --- | --- | --- |
-| `AUDIT_LECTURA_KB` | 15 | Tamaño (KB) desde el que una lectura directa del líder se avisa/bloquea |
-| `AUDIT_LECTURA_LINEAS` | 200 | Líneas desde las que una lectura se avisa/bloquea |
-| `AUDIT_MAX_LECTURAS` | 5 | Lecturas directas permitidas por turno |
-| `AUDIT_MAX_LINEAS` | 10 | Líneas máximas escritas por el líder en una escritura |
-| `AUDIT_MAX_EDIT` | 4 | Ediciones directas permitidas por turno |
-| `AUDIT_MAX_CMD` | 6 | Comandos directos permitidos por turno |
-| `AUDIT_ESPERA_MS` | 3000 | Espera (ms) del auditor a que el transcript esté completo |
-| `AUDIT_CACHE_MIN` | 60 | Minutos de vida de la caché de prompts (aviso del panel) |
-| `AUDIT_CTX_AVISO` | 80 | % de contexto para el aviso (amarillo) |
-| `AUDIT_CTX_CAMBIO` | 90 | % de contexto para el cambio de sesión (rojo) |
-| `AUDIT_LIMITE_PAUSA` | 90 | % del límite de 5 h desde el que se pausa el trabajo (0 = apagado) |
-| `AUDIT_LIMITE_VIGENCIA_MIN` | 15 | Minutos de vigencia del estado del límite; si es más viejo, no se bloquea |
+| `AUDIT_LECTURA_KB` | 15 | Size (KB) from which a direct read by the lead is warned about/blocked |
+| `AUDIT_LECTURA_LINEAS` | 200 | Lines from which a read is warned about/blocked |
+| `AUDIT_MAX_LECTURAS` | 5 | Direct reads allowed per turn |
+| `AUDIT_MAX_LINEAS` | 10 | Maximum lines written by the lead in one write |
+| `AUDIT_MAX_EDIT` | 4 | Direct edits allowed per turn |
+| `AUDIT_MAX_CMD` | 6 | Direct commands allowed per turn |
+| `AUDIT_ESPERA_MS` | 3000 | Time (ms) the auditor waits for the transcript to be complete |
+| `AUDIT_CACHE_MIN` | 60 | Minutes of prompt cache lifetime (panel warning) |
+| `AUDIT_CTX_AVISO` | 80 | Context % for the warning (yellow) |
+| `AUDIT_CTX_CAMBIO` | 90 | Context % for the session switch (red) |
+| `AUDIT_LIMITE_PAUSA` | 90 | % of the 5 h limit from which work is paused (0 = off) |
+| `AUDIT_LIMITE_VIGENCIA_MIN` | 15 | Minutes the limit state stays valid; if older, nothing is blocked |
+| `AUDIT_IDIOMA` | auto | Plugin language: `es` or `en` (automatic from the Windows language if not set) |
 
-Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan sin variables de entorno, como opciones del plugin (`userConfig` de `plugin.json`): ábrelas en `/config` (filas "Minutos de vida de la caché", "Aviso de chat largo (%)", "Cambiar de chat (%)") o en `settings.json` bajo `pluginConfigs["flujo-director"].options` con las claves `audit_cache_min`, `audit_ctx_aviso` y `audit_ctx_cambio`. También está `audit_limite_pausa` ("Pausa por límite de 5 h (%)"), que manda sobre la variable `AUDIT_LIMITE_PAUSA`. Si una opción se deja vacía, se usa la variable de entorno y, si tampoco está, el valor por defecto. El aviso debe ser menor que el cambio; si no, se usan los dos por defecto (80/90). Si el panel no refleja el cambio, abre un chat nuevo.
+The three panel ones (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) can be adjusted without environment variables, as plugin options (`userConfig` in `plugin.json`): open them in `/config` (rows "Minutos de vida de la caché", "Aviso de chat largo (%)", "Cambiar de chat (%)") or in `settings.json` under `pluginConfigs["flujo-director"].options` with the keys `audit_cache_min`, `audit_ctx_aviso` and `audit_ctx_cambio`. There is also `audit_limite_pausa` ("Pausa por límite de 5 h (%)"), which takes precedence over the `AUDIT_LIMITE_PAUSA` variable. If an option is left empty, the environment variable is used, and if that is missing too, the default. The warning must be lower than the switch; otherwise both defaults (80/90) are used. If the panel does not reflect the change, open a new chat.
 
-Cómo apagar o ajustar los bloqueos:
+How to turn the blocks off or tune them:
 
-- `audit_guardia` (opción del plugin en `/config`, "Guardia del líder"; variable `AUDIT_GUARDIA`): 1 = activa (defecto), 0 = apagada. Apagada, el líder puede usar pantalla/navegador y escribir código sin límite de líneas, y se permite reanudar subagentes; `git push` sigue pidiendo aprobación. Para solo subir el límite de líneas, `AUDIT_MAX_LINEAS`.
-- Bloqueo de lecturas grandes (`alarma-lectura.ps1`): `AUDIT_LECTURA_KB=0` lo apaga; `AUDIT_LECTURA_KB` y `AUDIT_LECTURA_LINEAS` lo ajustan.
-- Pausa por límite de 5 h: `audit_limite_pausa` = 0.
-- Cada mensaje de bloqueo indica cuál es su opción.
+- `audit_guardia` (plugin option in `/config`, "Guardia del líder"; variable `AUDIT_GUARDIA`): 1 = on (default), 0 = off. When off, the lead can use screen/browser and write code with no line limit, and resuming subagents is allowed; `git push` still asks for approval. To only raise the line limit, use `AUDIT_MAX_LINEAS`.
+- Large-read block (`alarma-lectura.ps1`): `AUDIT_LECTURA_KB=0` turns it off; `AUDIT_LECTURA_KB` and `AUDIT_LECTURA_LINEAS` tune it.
+- 5 h limit pause: `audit_limite_pausa` = 0.
+- Each block message says which option controls it.
 
-Opcionales:
+Optional:
 
-- `GUARDIA_MAX_LINEAS`: alias de `AUDIT_MAX_LINEAS` (defecto 10); si ambas existen, manda `AUDIT_MAX_LINEAS`.
-- `AUDIT_REGISTRO`: ruta del archivo de registro (defecto `<carpeta de configuración>\auditoria\registro.jsonl`). El log de lecturas `lectura-log.txt` se guarda en la misma carpeta.
-- `AUDIT_LIMITE`: ruta del estado del límite (defecto `<carpeta de configuración>\auditoria\limite.json`); lo escribe el panel y lo lee `limite.ps1`.
-- `AUDIT_NO_TOAST`: con cualquier valor no vacío apaga la notificación toast de Windows del auditor (defecto: la muestra). Equivale a crear el archivo vacío `auditoria\sin-notificacion` en la carpeta de configuración del usuario (`%CLAUDE_CONFIG_DIR%` o `%USERPROFILE%\.claude`).
-- `AUDIT_RESPALDO`: carpeta de respaldo de la configuración; sin ella el aviso de respaldo queda apagado (defecto: apagado).
-- `AUDIT_REPO_RESPALDO`: carpeta del repositorio git donde se comprueba que el respaldo no tenga cambios sin commit (defecto: el valor de `AUDIT_RESPALDO`).
+- `GUARDIA_MAX_LINEAS`: alias of `AUDIT_MAX_LINEAS` (default 10); if both exist, `AUDIT_MAX_LINEAS` wins.
+- `AUDIT_REGISTRO`: path of the log file (default `<config folder>\auditoria\registro.jsonl`). The read log `lectura-log.txt` is stored in the same folder.
+- `AUDIT_LIMITE`: path of the limit state (default `<config folder>\auditoria\limite.json`); written by the panel and read by `limite.ps1`.
+- `AUDIT_NO_TOAST`: any non-empty value turns off the auditor's Windows toast notification (default: shown). Equivalent to creating the empty file `auditoria\sin-notificacion` in the user's config folder (`%CLAUDE_CONFIG_DIR%` or `%USERPROFILE%\.claude`).
+- `AUDIT_RESPALDO`: configuration backup folder; without it the backup warning is off (default: off).
+- `AUDIT_REPO_RESPALDO`: folder of the git repository where the backup is checked for uncommitted changes (default: the value of `AUDIT_RESPALDO`).
 
-El registro del auditor se guarda en `%CLAUDE_CONFIG_DIR%\auditoria\registro.jsonl` (o `%USERPROFILE%\.claude\auditoria\registro.jsonl`); el panel lo lee de la misma ruta.
+The auditor log is stored in `%CLAUDE_CONFIG_DIR%\auditoria\registro.jsonl` (or `%USERPROFILE%\.claude\auditoria\registro.jsonl`); the panel reads it from the same path.
 
-## Nombres con espacio de nombres
+## Namespaced names
 
-Al ser un plugin, los agentes se invocan como `flujo-director:Explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer`, y la skill como `/flujo-director:guardar-progreso`. El auditor y el panel aceptan estos nombres (y los sin prefijo).
+Being a plugin, the agents are invoked as `flujo-director:Explore`, `flujo-director:implementer`, `flujo-director:tester` and `flujo-director:reviewer`, and the skill as `/flujo-director:guardar-progreso`. The auditor and the panel accept these names (and the unprefixed ones).
 
-## Regla de director automática
+## Automatic director rule
 
-Al empezar cada chat (y tras compactar), el hook `director.ps1` (SessionStart) le entrega al modelo principal la regla de director (`director.md` del plugin: delegar en los cuatro agentes, cambios pequeños directo, pedidos cortos). No tienes que copiar nada a tu CLAUDE.md. Para desactivarla, pon la opción `director_auto` en 0 en `/config` ("Regla de director automática") o en `settings.json` bajo `pluginConfigs["flujo-director"].options`, o define la variable `DIRECTOR_AUTO=0`. Si quieres más reglas propias, la siguiente sección es una sugerencia opcional.
+At the start of every chat (and after compaction), the `director.ps1` hook (SessionStart) hands the main model the director rule (`director.md` in the plugin: delegate to the four agents, small changes directly, short requests). You do not need to copy anything into your CLAUDE.md. To turn it off, set the `director_auto` option to 0 in `/config` ("Regla de director automática") or in `settings.json` under `pluginConfigs["flujo-director"].options`, or define the variable `DIRECTOR_AUTO=0`. If you want more rules of your own, the next section is an optional suggestion.
 
-## Reglas sugeridas para tu CLAUDE.md (opcional)
+## Suggested rules for your CLAUDE.md (optional)
 
-Solo si quieres ajustarlas o ampliarlas; lo básico del director ya lo pone el plugin solo.
+Only if you want to adjust or extend them; the basics of the director are already provided by the plugin.
 
 ```markdown
-# Flujo de trabajo
-- El director (modelo grande) planea, decide y aprueba. Delegar: `flujo-director:Explore` lee, `flujo-director:implementer` escribe, `flujo-director:tester` prueba, `flujo-director:reviewer` revisa. Intervenir directo solo en cambios mínimos.
-- Lanzar siempre un agente nuevo con un pedido corto (qué archivos, qué cambiar, informe breve); no reanudar uno anterior con SendMessage.
-- Si se cambió código y no se usó `tester` o `reviewer` (los agentes `flujo-director:tester` y `flujo-director:reviewer`), escribir una línea `Sin tester: <razón>` / `Sin reviewer: <razón>`.
-- Pedir informes cortos a los agentes; no leer código ni salidas largas en el contexto del director.
-- Leer código existente o archivos largos: con `flujo-director:Explore`, no directo (salvo archivos de pocas líneas).
-- Investigar en internet o revisar páginas web: delegarlo a un agente con informe corto y fuentes.
-- Archivos pesados que no están en git: copiarlos a `respaldos/` con fecha y hora antes de modificarlos; `respaldos/` va en `.gitignore`.
-- Trabajos largos: `PLAN.md` (fases) + `PROGRESO.md` (fase actual), una fase por sesión.
-- Git: si el proyecto no tiene git, `git init` con un `.gitignore` adecuado. Al terminar cada tarea que cambie archivos, commit con mensaje claro. No hacer push sin que se pida.
-- Calidad: linter con límite de complejidad y un hook que lo corra al editar; un hook Stop que corra pruebas y linter y falle si no pasan.
-- Al proponer una solución: comparar la opción fácil y la sólida, y recomendar una. Lo que debe cumplirse siempre va en un hook o una prueba.
-- Reglas nuevas del usuario ("a partir de ahora...") se guardan en el proyecto: como hook/prueba o en el CLAUDE.md del proyecto.
-- Responder corto y directo.
+# Workflow
+- The director (large model) plans, decides and approves. Delegate: `flujo-director:Explore` reads, `flujo-director:implementer` writes, `flujo-director:tester` tests, `flujo-director:reviewer` reviews. Act directly only on minimal changes.
+- Always launch a new agent with a short request (which files, what to change, short report); do not resume an earlier one with SendMessage.
+- If code changed and `tester` or `reviewer` (the agents `flujo-director:tester` and `flujo-director:reviewer`) was not used, write a line `Sin tester: <reason>` / `Sin reviewer: <reason>`.
+- Ask agents for short reports; do not read code or long outputs in the director's context.
+- Reading existing code or long files: use `flujo-director:Explore`, not directly (except very short files).
+- Researching the internet or reviewing web pages: delegate to an agent with a short report and sources.
+- Heavy files not in git: copy them to `respaldos/` with date and time before modifying them; `respaldos/` goes in `.gitignore`.
+- Long jobs: `PLAN.md` (phases) + `PROGRESO.md` (current phase), one phase per session.
+- Git: if the project has no git, `git init` with a suitable `.gitignore`. At the end of each task that changes files, commit with a clear message. Do not push unless asked.
+- Quality: linter with a complexity limit and a hook that runs it on edit; a Stop hook that runs tests and linter and fails if they do not pass.
+- When proposing a solution: compare the easy option and the solid one, and recommend one. What must always hold goes in a hook or a test.
+- New user rules ("from now on...") are saved in the project: as a hook/test or in the project's CLAUDE.md.
+- Answer short and direct.
 ```
 
-## Desinstalar
+## Uninstall
 
 ```
 claude plugin uninstall flujo-director@flujo-director
 claude plugin marketplace remove flujo-director
 ```
 
-El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; bórralo a mano si quieres.
+The `auditoria\registro.jsonl` log stays in your config folder; delete it by hand if you want.
 
-## Limitaciones
+## Limitations
 
-- El plugin está escrito en español (agentes, skill, mensajes, panel y documentación).
-- Solo Windows (hooks en PowerShell 5.1). Los hooks se lanzan con `-ExecutionPolicy Bypass`, así que la política de ejecución de PowerShell no los impide.
-- El panel y la pausa por el límite de 5 h dependen del panel/mods de la app de escritorio de Claude, que es quien escribe `limite.json`. En la CLI sin eso, esa función queda inactiva (no bloquea nada); el resto de hooks funciona igual.
-- El panel usa APIs de mods de Claude Code que pueden cambiar entre versiones.
-- El respaldo automático de la configuración (copia a otra carpeta) no está incluido; `AUDIT_RESPALDO` solo activa el aviso si una carpeta de respaldo propia está desactualizada.
-- Los agentes `flujo-director:Explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer` y los textos del auditor están en español.
+- The plugin is in Spanish and English (agents, skill, messages, panel and documentation). The language is chosen with the `audit_idioma` option (variable `AUDIT_IDIOMA`, values `es`/`en`); if not set, it is automatic from the Windows language.
+- Windows only (hooks in PowerShell 5.1). Hooks are launched with `-ExecutionPolicy Bypass`, so the PowerShell execution policy does not stop them.
+- The panel and the 5 h limit pause depend on the Claude desktop app's panel/mods, which writes `limite.json`. In the CLI without that, this feature stays inactive (it blocks nothing); the rest of the hooks work the same.
+- The panel uses Claude Code mod APIs that may change between versions.
+- Automatic backup of the configuration (copy to another folder) is not included; `AUDIT_RESPALDO` only enables the warning if your own backup folder is out of date.
 
-## Desarrollo
+## Development
 
-- Pruebas de los hooks: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (auditoria, director, guardia, hook, limite, no-reanudar, version).
-- Pruebas del panel: `cd plugins\flujo-director; claude plugin test .`
-- Validación: `claude plugin validate .` y `claude plugin validate plugins\flujo-director`.
-- Lint de los .ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1` (PSScriptAnalyzer + complejidad; requiere `Install-Module PSScriptAnalyzer -Scope CurrentUser`).
+- Hook tests: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (auditoria, director, guardia, hook, limite, no-reanudar, version).
+- Panel tests: `cd plugins\flujo-director; claude plugin test .`
+- Validation: `claude plugin validate .` and `claude plugin validate plugins\flujo-director`.
+- Lint of the .ps1 files: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1` (PSScriptAnalyzer + complexity; requires `Install-Module PSScriptAnalyzer -Scope CurrentUser`).
 
-## Reportar problemas
+## Reporting issues
 
-Abre una incidencia en el repositorio (o un aviso privado si es de seguridad, ver [SECURITY.md](SECURITY.md)). No incluyas rutas personales (por ejemplo `C:\Users\<tu usuario>`), tokens, claves ni trozos de conversaciones o transcripts; recórtalos o reemplázalos.
+Open an issue in the repository (or a private advisory if it is a security matter, see [SECURITY.md](SECURITY.md)). Do not include personal paths (for example `C:\Users\<your user>`), tokens, keys or pieces of conversations or transcripts; trim or replace them.
 
-## Licencia
+## License
 
-MIT, ver `LICENSE`. Historial de cambios en [CHANGELOG.md](CHANGELOG.md); cómo reportar vulnerabilidades en [SECURITY.md](SECURITY.md).
+MIT, see `LICENSE`. Change history in [CHANGELOG.md](CHANGELOG.md); how to report vulnerabilities in [SECURITY.md](SECURITY.md).
