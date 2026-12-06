@@ -2,6 +2,11 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.3.1] - 2026-12-06
+
+### Añadido / Added
+- Formulario de issues de GitHub (`bug_report.yml`) y enlaces "Reportar un problema" en los README. / GitHub issue form (`bug_report.yml`) and "Report a problem" links in the READMEs.
+
 ## [0.3.0] - 2026-12-05
 
 ### Cambiado / Changed
