@@ -216,7 +216,7 @@ function Get-Fase($cwd) {
         if (-not (Test-Path -LiteralPath $p)) { return '' }
         foreach ($l in [IO.File]::ReadLines($p)) {
             $t = $l.Trim()
-            if ($t -and ($t.StartsWith('#') -or $t -match 'Fase')) { return $t.Substring(0, [Math]::Min(120, $t.Length)) }
+            if ($t -and ($t.StartsWith('#') -or $t -match 'Fase|Phase')) { return $t.Substring(0, [Math]::Min(120, $t.Length)) }
         }
     }
     catch { Write-Verbose "ignorado (best effort): $_" }
