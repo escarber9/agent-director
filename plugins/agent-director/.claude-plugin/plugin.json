@@ -1,6 +1,6 @@
 {
   "name": "agent-director",
-  "version": "0.3.1",
+  "version": "0.3.0",
   "description": "Flujo de trabajo con director que delega en Explore/implementer/tester/reviewer, auditor que exige pasos, guardia de herramientas y panel de auditoría (Windows, PowerShell 5.1).",
   "homepage": "https://github.com/escarber9/agent-director",
   "repository": "https://github.com/escarber9/agent-director",
