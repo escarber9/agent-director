@@ -2,6 +2,11 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.2.1] - 2026-12-05
+
+### Corregido / Fixed
+- Las pruebas del panel que montan la interfaz comparaban textos en español y fallaban en el CI (idioma inglés); ahora aceptan ambos idiomas y no dependen del idioma de la máquina. Sin cambios para los usuarios. / Panel tests that mount the UI compared Spanish texts and failed on CI (English locale); they now accept both languages and no longer depend on the machine language. No change for users.
+
 ## [0.2.0] - 2026-12-05
 
 ### Añadido / Added
