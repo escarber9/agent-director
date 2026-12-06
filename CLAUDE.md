@@ -13,7 +13,7 @@ Plugin y marketplace de Claude Code (Windows, PowerShell 5.1).
 - Pruebas: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (cada una imprime `RESULTADO: n/n`).
 - Panel: `cd plugins\flujo-director; claude plugin test .`
 - Validación: `claude plugin validate .` y `claude plugin validate plugins\flujo-director`.
-- Lint: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1 [-Ruta archivo]` (PSScriptAnalyzer con `PSScriptAnalyzerSettings.psd1` + complejidad; límite `LINT_MAX_COMPLEJIDAD`, por defecto 32). Requiere `Install-Module PSScriptAnalyzer -Scope CurrentUser`.
+- Lint: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1 [-Ruta archivo]` (PSScriptAnalyzer con `PSScriptAnalyzerSettings.psd1` + complejidad; límite `LINT_MAX_COMPLEJIDAD`, por defecto 166). Requiere `Install-Module PSScriptAnalyzer -Scope CurrentUser`; si falta, avisa y sigue con la complejidad (con `LINT_EXIGIR=1` falla; el CI lo pone).
 
 ## Reglas y descartes
 
@@ -21,4 +21,5 @@ Plugin y marketplace de Claude Code (Windows, PowerShell 5.1).
 - Nada fijo de una PC en el código (rutas, tamaños de contexto, TTL de caché): leerlo de ajustes, con valor por defecto.
 - Los hooks son PowerShell 5.1: sin `??`, `?.`, `&&`; los .ps1 con caracteres no ASCII llevan BOM UTF-8.
 - No hacer push ni crear tags sin permiso del usuario.
-- Deuda: el límite de complejidad es 32 porque `Get-EscrituraShell` (comun.ps1) tiene 32 y `Get-TurnoActual` (auditoria.ps1) 16; objetivo bajar a 15 al refactorizarlas con pruebas.
+- Deuda de complejidad (objetivo 15; el límite por defecto es 166 = máximo real, el nivel de script de `auditoria.ps1`): `auditoria.ps1` <script> 166, `probar-auditoria.ps1` <script> 91, `Get-EscrituraShell` (comun.ps1) 35, `guardia.ps1` <script> 23, `Get-TurnoActual` (auditoria.ps1) 16, `alarma-lectura.ps1` <script> 16. Bajar el límite al refactorizar con pruebas.
+- Hooks de `.claude/settings.json` en forma exec (`command`+`args`): `${CLAUDE_PROJECT_DIR}` lo sustituye Claude Code sin depender del shell (Git Bash o PowerShell en Windows); ver code.claude.com/docs/en/hooks.

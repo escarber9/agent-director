@@ -154,7 +154,7 @@ function Get-Fase($cwd) {
             if ($t -and ($t.StartsWith('#') -or $t -match 'Fase')) { return $t.Substring(0, [Math]::Min(120, $t.Length)) }
         }
     }
-    catch { }
+    catch { Write-Verbose "ignorado (best effort): $_" }
     return ''
 }
 
@@ -182,7 +182,7 @@ function Set-Bloqueado($clave) {
         $l = @($l + $clave | Select-Object -Last 200)
         [IO.File]::WriteAllLines($f, [string[]]$l, (New-Object Text.UTF8Encoding $false))
     }
-    catch { }
+    catch { Write-Verbose "ignorado (best effort): $_" }
 }
 
 # Ruta absoluta normalizada (relativa al cwd si hace falta)
@@ -224,7 +224,7 @@ function Write-Registro($estado, $lineasMostradas) {
             [IO.File]::WriteAllLines($p, [string[]]$todas[($todas.Count - 2000)..($todas.Count - 1)], $enc)
         }
     }
-    catch { }
+    catch { Write-Verbose "ignorado (best effort): $_" }
 }
 
 try {
@@ -538,7 +538,7 @@ try {
     # Notificacion toast nativa (la app de escritorio no muestra systemMessage)
     $sinToast = $false
     try { $sinToast = [bool]$env:AUDIT_NO_TOAST -or (Test-Path -LiteralPath (Join-Path (Get-UserClaudeDir) 'auditoria\sin-notificacion')) }
-    catch { }
+    catch { Write-Verbose "ignorado (best effort): $_" }
     if (-not $sinToast) {
         try {
             $cuerpo = @($lineas | Select-Object -Skip 1)
@@ -568,7 +568,7 @@ try {
                 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)
             }
         }
-        catch { }
+        catch { Write-Verbose "ignorado (best effort): $_" }
     }
 
     $salida = [ordered]@{ systemMessage = ($lineas -join "`n") }

@@ -3,12 +3,12 @@
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
-        "hooks": [{ "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}/herramientas/hook-lint.ps1\"", "timeout": 60 }]
+        "hooks": [{ "type": "command", "command": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${CLAUDE_PROJECT_DIR}/herramientas/hook-lint.ps1"], "timeout": 60 }]
       }
     ],
     "Stop": [
       {
-        "hooks": [{ "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PROJECT_DIR}/herramientas/hook-stop.ps1\"", "timeout": 300 }]
+        "hooks": [{ "type": "command", "command": "powershell", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${CLAUDE_PROJECT_DIR}/herramientas/hook-stop.ps1"], "timeout": 300 }]
       }
     ]
   }
