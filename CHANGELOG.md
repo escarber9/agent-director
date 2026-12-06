@@ -2,6 +2,11 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.1.5] - 2026-12-05
+
+### Añadido
+- Regla de director automática: el hook `director.ps1` (SessionStart, sin matcher, también tras compactar) entrega `director.md` al modelo principal como contexto al empezar cada chat; ya no hace falta copiar reglas al CLAUDE.md. Se desactiva con la opción `director_auto` = 0 (o la variable `DIRECTOR_AUTO`). Si el archivo falta o hay error, no emite nada.
+
 ## [0.1.4] - 2026-12-05
 
 ### Añadido

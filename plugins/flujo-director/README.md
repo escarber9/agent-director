@@ -1,6 +1,6 @@
 # flujo-director (plugin)
 
-Plugin de Claude Code (Windows + PowerShell 5.1): director que delega en los agentes Explore, implementer, tester y reviewer; auditor de fin de turno que exige pasos, guardia de lecturas y escrituras, bloqueo de reanudar subagentes, skill `guardar-progreso` y panel de auditoría. Ver el README de la raíz del repositorio para instalación, variables `AUDIT_*` y límites. Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan en `/config` como opciones del plugin (`audit_cache_min`, `audit_ctx_aviso`, `audit_ctx_cambio`; defectos 60/80/90); la variable de entorno queda de respaldo. La pausa por límite de 5 h (`audit_limite_pausa`, defecto 90, 0 = apagado) bloquea el trabajo al pasar el umbral salvo guardar el avance.
+Plugin de Claude Code (Windows + PowerShell 5.1): director que delega en los agentes Explore, implementer, tester y reviewer; auditor de fin de turno que exige pasos, guardia de lecturas y escrituras, bloqueo de reanudar subagentes, skill `guardar-progreso` y panel de auditoría. Ver el README de la raíz del repositorio para instalación, variables `AUDIT_*` y límites. Las tres del panel (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) se ajustan en `/config` como opciones del plugin (`audit_cache_min`, `audit_ctx_aviso`, `audit_ctx_cambio`; defectos 60/80/90); la variable de entorno queda de respaldo. La pausa por límite de 5 h (`audit_limite_pausa`, defecto 90, 0 = apagado) bloquea el trabajo al pasar el umbral salvo guardar el avance. La regla de director se entrega sola al empezar cada chat (hook `director.ps1`); se desactiva con la opción `director_auto` = 0 (o `DIRECTOR_AUTO=0`).
 
 ## Instalación
 
@@ -9,6 +9,6 @@ Plugin de Claude Code (Windows + PowerShell 5.1): director que delega en los age
 /plugin install flujo-director@flujo-director
 ```
 
-Al instalar, la CLI puede mostrar `4 userConfig options not yet set`. No es un error: son opcionales (valores por defecto 60/80/90/90); se ajustan con `/config` o `/plugin configure flujo-director@flujo-director`.
+Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: son opcionales (valores por defecto 60/80/90/90/1); se ajustan con `/config` o `/plugin configure flujo-director@flujo-director`.
 
 Al reportar problemas, no incluyas rutas personales, tokens ni trozos de conversaciones.

@@ -36,7 +36,7 @@ Dentro de una sesión de Claude Code:
 /plugin install flujo-director@flujo-director
 ```
 
-Al instalar, la CLI puede mostrar `4 userConfig options not yet set`. No es un error: las cuatro opciones son opcionales y, si no las tocas, valen 60/80/90/90 (caché en minutos, aviso de chat largo, cambio de chat y pausa por límite). Se ajustan con `/config` o con `/plugin configure flujo-director@flujo-director`.
+Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: las cinco opciones son opcionales y, si no las tocas, valen 60/80/90/90/1 (caché en minutos, aviso de chat largo, cambio de chat, pausa por límite y regla de director automática). Se ajustan con `/config` o con `/plugin configure flujo-director@flujo-director`.
 
 En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `escarber9/flujo-director`, y después Add plugin.
 
@@ -76,7 +76,13 @@ El registro del auditor se guarda en `%CLAUDE_CONFIG_DIR%\auditoria\registro.jso
 
 Al ser un plugin, los agentes se invocan como `flujo-director:explore`, `flujo-director:implementer`, `flujo-director:tester` y `flujo-director:reviewer`, y la skill como `/flujo-director:guardar-progreso`. El auditor y el panel aceptan estos nombres (y los sin prefijo).
 
-## Reglas sugeridas para tu CLAUDE.md
+## Regla de director automática
+
+Al empezar cada chat (y tras compactar), el hook `director.ps1` (SessionStart) le entrega al modelo principal la regla de director (`director.md` del plugin: delegar en los cuatro agentes, cambios pequeños directo, pedidos cortos). No tienes que copiar nada a tu CLAUDE.md. Para desactivarla, pon la opción `director_auto` en 0 en `/config` ("Regla de director automática") o en `settings.json` bajo `pluginConfigs["flujo-director"].options`, o define la variable `DIRECTOR_AUTO=0`. Si quieres más reglas propias, la siguiente sección es una sugerencia opcional.
+
+## Reglas sugeridas para tu CLAUDE.md (opcional)
+
+Solo si quieres ajustarlas o ampliarlas; lo básico del director ya lo pone el plugin solo.
 
 ```markdown
 # Flujo de trabajo
@@ -113,7 +119,7 @@ El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; b�
 
 ## Desarrollo
 
-- Pruebas de los hooks: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (auditoria, guardia, hook, limite, no-reanudar, version).
+- Pruebas de los hooks: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (auditoria, director, guardia, hook, limite, no-reanudar, version).
 - Pruebas del panel: `cd plugins\flujo-director; claude plugin test .`
 - Validación: `claude plugin validate .` y `claude plugin validate plugins\flujo-director`.
 - Lint de los .ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1` (PSScriptAnalyzer + complejidad; requiere `Install-Module PSScriptAnalyzer -Scope CurrentUser`).

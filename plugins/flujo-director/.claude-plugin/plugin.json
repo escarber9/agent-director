@@ -1,6 +1,6 @@
 {
   "name": "flujo-director",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Flujo de trabajo con director que delega en Explore/implementer/tester/reviewer, auditor que exige pasos, guardia de herramientas y panel de auditoría (Windows, PowerShell 5.1).",
   "homepage": "https://github.com/escarber9/flujo-director",
   "repository": "https://github.com/escarber9/flujo-director",
@@ -39,6 +39,13 @@
       "description": "Con el límite de 5 horas en este % o más, solo se permite guardar el progreso (PLAN.md/PROGRESO.md, git add/commit). 0 = desactivado. Vacío = 90 (o AUDIT_LIMITE_PAUSA).",
       "min": 0,
       "max": 100
+    },
+    "director_auto": {
+      "type": "number",
+      "title": "Regla de director automática (1 = sí, 0 = no)",
+      "description": "Al empezar cada chat, el plugin da al modelo principal la regla de director (delegar en los agentes). 0 = desactivado. Vacío = 1 (o la variable DIRECTOR_AUTO).",
+      "min": 0,
+      "max": 1
     }
   }
 }
