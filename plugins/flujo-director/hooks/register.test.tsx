@@ -56,9 +56,10 @@ import {
   tx,
 } from './register'
 
-// Los textos que se comparan son los en español: sin esto, register() tomaría el idioma de la PC de pruebas.
-const envPrueba = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
-if (envPrueba) envPrueba.AUDIT_IDIOMA = 'es'
+// register() toma el idioma de la PC (en el CI, inglés) y corre en un módulo aparte del que importa la prueba,
+// así que las pruebas que montan el panel aceptan el texto en ambos idiomas. Los textos exactos de cada idioma
+// se comprueban con fijarIdioma y funciones puras (prueba "idioma en").
+const ES_EN = (es: string, en: string): RegExp => new RegExp(`^(${es}|${en})$`)
 
 // Respuesta de $.fs.stat de un archivo con ese tamaño.
 const stat = (size: number) => ({ kind: 'file' as const, size, mtimeMs: 0, isLink: false })
@@ -84,7 +85,7 @@ test('sin registro: monta con las 5 filas del flujo y sin secciones viejas', asy
   for (const p of ['Explore', 'implementer', 'tester', 'reviewer', 'commit']) {
     expect((await ui.find({ type: 'Text', text: p }))?.text).toBe(p)
   }
-  expect(await ui.find({ type: 'Text', text: /Flujo/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Flujo|Flow/ })).toBeTruthy()
   for (const viejo of [/Revisión/, /Cambios/, /Bloqueos/, /anteriores/, /📁/]) {
     expect(await ui.find({ type: 'Text', text: viejo })).toBeFalsy()
   }
@@ -117,7 +118,7 @@ test('con un registro con falta muestra el aviso rojo', async ($, on) => {
 
   const ui = await $.ui.mount(PANE)
 
-  expect((await ui.find({ type: 'Text', text: /Falta tester/ }))?.text).toBe('✗ Falta tester · avisado al líder')
+  expect((await ui.find({ type: 'Text', text: /Falta tester|Missing tester/ }))?.text).toMatch(ES_EN('✗ Falta tester · avisado al líder', '✗ Missing tester · leader notified'))
   expect((await ui.find({ type: 'Text', text: /solo diseño/ }))?.text).toContain('solo diseño')
   await ui.unmount()
 })
@@ -216,7 +217,7 @@ test('desktop dibuja la cabecera con Svg animado mientras se trabaja', async ($,
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount(PANE)
-  expect((await ui.find({ type: 'Text', text: /En espera/ }))?.text).toBe('En espera')
+  expect((await ui.find({ type: 'Text', text: /En espera|Idle/ }))?.text).toMatch(ES_EN('En espera', 'Idle'))
   await ui.unmount()
 })
 
@@ -229,7 +230,7 @@ test('terminal: monta sin size/weight y sin refusar el árbol', async ($, on) =>
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /En espera/ }))?.text).toBe('⚪ En espera')
+  expect((await ui.find({ type: 'Text', text: /En espera|Idle/ }))?.text).toMatch(ES_EN('⚪ En espera', '⚪ Idle'))
   await ui.unmount()
 })
 
