@@ -141,14 +141,12 @@ The `auditoria\registro.jsonl` log stays in your config folder; delete it by han
 - Validation: `claude plugin validate .` and `claude plugin validate plugins\agent-director`.
 - Lint of the .ps1 files: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1` (PSScriptAnalyzer + complexity; requires `Install-Module PSScriptAnalyzer -Scope CurrentUser`).
 
-## Reporting issues
-
-Open an issue in the repository (or a private advisory if it is a security matter, see [SECURITY.md](SECURITY.md)). Do not include personal paths (for example `C:\Users\<your user>`), tokens, keys or pieces of conversations or transcripts; trim or replace them.
-
 ## License
 
 MIT, see `LICENSE`. Change history in [CHANGELOG.md](CHANGELOG.md); how to report vulnerabilities in [SECURITY.md](SECURITY.md).
 
 ## Report a problem
 
-Open an issue: https://github.com/escarber9/agent-director/issues/new/choose. Do not include personal data (paths, tokens, conversation excerpts); see [SECURITY.md](SECURITY.md).
+Found a problem? **[Report a problem](https://github.com/escarber9/agent-director/issues/new/choose)**
+
+Do not include personal paths (for example `C:\Users\<your user>`), tokens, keys or pieces of conversations; trim or replace them. For security issues, use a private advisory (see [SECURITY.md](SECURITY.md)).
