@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 # Idioma de los mensajes: la opcion (audit_idioma / AUDIT_IDIOMA) manda; sin ella, el idioma del sistema (AUDIT_CULTURA lo fuerza en pruebas).
-$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'flujo-director'
+$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'agent-director'
 $hooks = Join-Path $plug 'hooks'
 $base = Join-Path ([IO.Path]::GetTempPath()) ('probar-idioma-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $base | Out-Null
@@ -35,7 +35,7 @@ $o = Test-Guardia 'es' 'en' ''; Check 'guardia: la opcion gana a la cultura (es)
 $o = Test-Guardia 'auto' 'en' ''; Check 'guardia: valor auto usa la cultura' ($o.Contains($en))
 $o = Test-Guardia 'es' '' 'en'; Check 'guardia: userConfig gana a la variable' ($o.Contains($en))
 $o = Test-Guardia 'xx' 'es' ''; Check 'guardia: valor invalido usa la cultura' ($o.Contains($es))
-$o = Test-Guardia 'en' '' ''; Check 'guardia en: razon en ingles y conserva marcador' ($o.Contains('[HOOK-BLOQUEO]') -and $o.Contains('flujo-director plugin rule') -and $o.Contains('AUDIT_MAX_LINEAS'))
+$o = Test-Guardia 'en' '' ''; Check 'guardia en: razon en ingles y conserva marcador' ($o.Contains('[HOOK-BLOQUEO]') -and $o.Contains('agent-director plugin rule') -and $o.Contains('AUDIT_MAX_LINEAS'))
 
 $push = @{ tool_name = 'Bash'; tool_input = @{ command = 'git push' } } | ConvertTo-Json -Compress
 Set-Idioma 'en' '' ''; $o = Invoke-Hook 'guardia.ps1' $push; Check 'guardia en: git push pide aprobacion en ingles' ($o.Contains('requires your approval'))

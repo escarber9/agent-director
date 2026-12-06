@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Continue'
 $env:AUDIT_IDIOMA = 'es'   # los textos que se comparan son los en espanol (la PC de pruebas puede estar en otro idioma)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'flujo-director'
+$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'agent-director'
 $hook = Join-Path $plug 'hooks\limite.ps1'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('limite-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -49,7 +49,7 @@ T 'bloquea git -c' 'Bash' @{ command = 'git -c core.pager=x status' } 'deny'
 T 'bloquea commit; rm -rf' 'Bash' @{ command = 'git commit -m x; rm -rf y' } 'deny'
 T 'bloquea git commit con tuberia' 'Bash' @{ command = 'git status | sh' } 'deny'
 T 'bloquea git push' 'Bash' @{ command = 'git push' } 'deny'
-T 'permite Skill guardar-progreso' 'Skill' @{ skill = 'flujo-director:guardar-progreso' } 'none'
+T 'permite Skill guardar-progreso' 'Skill' @{ skill = 'agent-director:guardar-progreso' } 'none'
 T 'bloquea otra Skill' 'Skill' @{ skill = 'simplify' } 'deny'
 Set-Limite 80 $nowMs $futuro
 T 'por debajo (80%) no bloquea' 'Bash' $ls 'none'

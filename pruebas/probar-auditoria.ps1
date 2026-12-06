@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
 $env:AUDIT_IDIOMA = 'es'   # los textos que se comparan son los en espanol (la PC de pruebas puede estar en otro idioma)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'flujo-director'
+$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'agent-director'
 $hook = Join-Path $plug 'hooks\auditoria.ps1'
 $base = Join-Path ([IO.Path]::GetTempPath()) 'probar-auditoria'
 $env:AUDIT_ESPERA_MS = '0'   # sin esperas por last_assistant_message salvo en las pruebas que lo piden
@@ -348,10 +348,10 @@ $viejo = @((U 'turno viejo'), (Ag 'Explore'), (Ag 'reviewer'), 'no es json {{{')
 $o = (J @{ transcript_path=$big; cwd=$limpio; session_id='big1' }) | powershell -NoProfile -ExecutionPolicy Bypass -File $hook
 Check 'tu1 transcript grande: solo el turno actual' ((Get-Item $big).Length -gt 150000 -and ($o -match 'implementer usado') -and ($o -notmatch 'Explore') -and ($o -notmatch 'reviewer'))
 
-# Agentes de plugin con espacio de nombres (flujo-director:tester)
-$r = Run @((U 'haz algo'), (Ag 'flujo-director:implementer'), (Ag 'flujo-director:tester'), (Ag 'flujo-director:reviewer')) $limpio
+# Agentes de plugin con espacio de nombres (agent-director:tester)
+$r = Run @((U 'haz algo'), (Ag 'agent-director:implementer'), (Ag 'agent-director:tester'), (Ag 'agent-director:reviewer')) $limpio
 Check 'ns1 plugin tester/reviewer dados por hechos' (($r.out -match 'implementer usado') -and ($r.out -match 'tester usado') -and ($r.out -match 'reviewer usado') -and ($r.out -notmatch 'NO usado'))
-$r = Run @((U 'x'), (Ag 'flujo-director:Explore'), (Ag 'flujo-director:implementer'), (A 'Read' @{}), (A 'Read' @{}), (A 'Grep' @{}), (A 'Read' @{}), (A 'Glob' @{}), (A 'Read' @{})) $limpio
+$r = Run @((U 'x'), (Ag 'agent-director:Explore'), (Ag 'agent-director:implementer'), (A 'Read' @{}), (A 'Read' @{}), (A 'Grep' @{}), (A 'Read' @{}), (A 'Glob' @{}), (A 'Read' @{})) $limpio
 Check 'ns2 plugin Explore evita aviso de lecturas' (($r.out -notmatch 'leyó/buscó') -and ($r.out -match 'Explore usado'))
 
 '--- real ---'

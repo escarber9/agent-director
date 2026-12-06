@@ -1,14 +1,14 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "flujo-director",
-  "description": "Marketplace del plugin flujo-director: director que delega, auditor de pasos, guardia y panel.",
-  "owner": { "name": "flujo-director contributors" },
+  "name": "agent-director",
+  "description": "Marketplace del plugin agent-director: director que delega, auditor de pasos, guardia y panel.",
+  "owner": { "name": "agent-director contributors" },
   "plugins": [
     {
-      "name": "flujo-director",
-      "source": "./plugins/flujo-director",
+      "name": "agent-director",
+      "source": "./plugins/agent-director",
       "description": "Flujo con un director que delega en agentes, auditor de pasos, guardia de lecturas/escrituras y panel de auditoria.",
-      "homepage": "https://github.com/escarber9/flujo-director",
+      "homepage": "https://github.com/escarber9/agent-director",
       "category": "productivity",
       "tags": ["claude-code", "subagents", "hooks", "auditor", "windows", "powershell"]
     }

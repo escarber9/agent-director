@@ -1,4 +1,4 @@
-# flujo-director (plugin)
+# agent-director (plugin)
 
 **English** | [Español](README.es.md)
 
@@ -9,11 +9,11 @@ Claude Code plugin (Windows + PowerShell 5.1): a director that delegates to the 
 ## Installation
 
 ```
-/plugin marketplace add escarber9/flujo-director
-/plugin install flujo-director@flujo-director
+/plugin marketplace add escarber9/agent-director
+/plugin install agent-director@agent-director
 ```
 
-On install, the CLI may show `5 userConfig options not yet set`. This is not an error: all of them have a default value (60/80/90/90/1) and are adjusted with `/config` or `/plugin configure flujo-director@flujo-director`.
+On install, the CLI may show `5 userConfig options not yet set`. This is not an error: all of them have a default value (60/80/90/90/1) and are adjusted with `/config` or `/plugin configure agent-director@agent-director`.
 
 When reporting issues, do not include personal paths, tokens or pieces of conversations.
 

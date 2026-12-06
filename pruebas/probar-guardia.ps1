@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = 'Continue'
 $env:AUDIT_IDIOMA = 'es'   # los textos que se comparan son los en espanol (la PC de pruebas puede estar en otro idioma)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'flujo-director'
+$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'agent-director'
 $hook = Join-Path $plug 'hooks\guardia.ps1'
 $script:n = 0; $script:tot = 0
 function T($nombre, $tool, $inp, $agent, $esperado) {
@@ -62,7 +62,7 @@ T 'lider tee-algo no es tee' 'Bash' @{ command = "tee-algo x.py <<'EOF'`n$l12`nE
 function M($nombre, $tool, $inp, $debe) {
   $o = @{ tool_name = $tool; tool_input = $inp; cwd = $PSScriptRoot }
   $out = ((($o | ConvertTo-Json -Depth 5 -Compress) | powershell -NoProfile -ExecutionPolicy Bypass -File $hook) -join '')
-  $script:tot++; $ok = ($out -match 'audit_guardia' -and $out -match 'AUDIT_GUARDIA' -and $out -notmatch 'CLAUDE\.md' -and $out -match 'plugin flujo-director')
+  $script:tot++; $ok = ($out -match 'audit_guardia' -and $out -match 'AUDIT_GUARDIA' -and $out -notmatch 'CLAUDE\.md' -and $out -match 'plugin agent-director')
   if ($ok) { $script:n++ }
   "{0}: {1}" -f $nombre, $(if ($ok) { 'OK' } else { 'FALLA' })
 }

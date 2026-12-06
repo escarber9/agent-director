@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Continue'
 $raiz = Split-Path $PSScriptRoot -Parent
-$pj = Join-Path $raiz 'plugins\flujo-director\.claude-plugin\plugin.json'
+$pj = Join-Path $raiz 'plugins\agent-director\.claude-plugin\plugin.json'
 $cl = Join-Path $raiz 'CHANGELOG.md'
 $script:n = 0; $script:tot = 0
 function Comprobar($nombre, $ok) {

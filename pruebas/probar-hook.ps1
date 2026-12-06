@@ -2,7 +2,7 @@
 $env:AUDIT_IDIOMA = 'es'   # los textos que se comparan son los en espanol (la PC de pruebas puede estar en otro idioma)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $OutputEncoding = New-Object Text.UTF8Encoding $false
-$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'flujo-director'
+$plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'agent-director'
 $hook = Join-Path $plug 'hooks\alarma-lectura.ps1'
 $base = Join-Path ([IO.Path]::GetTempPath()) 'probar-alarma'
 if (Test-Path $base) { Remove-Item $base -Recurse -Force }
@@ -47,7 +47,7 @@ $env:AUDIT_LECTURA_KB = '0'
 T 'AUDIT_LECTURA_KB=0 apaga el bloqueo' 'Read' @{ file_path = $grande } $false $false
 Remove-Item Env:AUDIT_LECTURA_KB
 $msg = ((@{ tool_name = 'Read'; tool_input = @{ file_path = $grande }; cwd = $base } | ConvertTo-Json -Compress) | powershell -NoProfile -ExecutionPolicy Bypass -File $hook) -join ''
-$script:tot++; $okMsg = ($msg -match 'AUDIT_LECTURA_KB' -and $msg -match 'plugin flujo-director' -and $msg -notmatch 'CLAUDE\.md'); if ($okMsg) { $script:n++ }
+$script:tot++; $okMsg = ($msg -match 'AUDIT_LECTURA_KB' -and $msg -match 'plugin agent-director' -and $msg -notmatch 'CLAUDE\.md'); if ($okMsg) { $script:n++ }
 "mensaje menciona la variable y no CLAUDE.md: $(if ($okMsg) { 'OK' } else { 'FALLA' })"
 foreach ($mal in @('{no es json', '', '[1,2')) {
   $null = ($mal | powershell -NoProfile -ExecutionPolicy Bypass -File $hook); $code = $LASTEXITCODE

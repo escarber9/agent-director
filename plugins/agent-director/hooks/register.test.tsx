@@ -65,7 +65,7 @@ const ES_EN = (es: string, en: string): RegExp => new RegExp(`^(${es}|${en})$`)
 const stat = (size: number) => ({ kind: 'file' as const, size, mtimeMs: 0, isLink: false })
 
 const PANE = {
-  plugin: 'flujo-director',
+  plugin: 'agent-director',
   component: 'Pane',
   requestId: 'auditoria',
   surface: 'desktop',
@@ -581,7 +581,7 @@ test('memoria: límite 400k avisa en 320k (80%) y 360k (90%)', async () => {
   expect(mem(330_000, 400_000)?.color).toBe('#d29922')
   expect(mem(330_000, 400_000)?.aviso).toContain('Chat largo')
   expect(mem(380_000, 400_000)?.color).toBe('#f85149')
-  expect(mem(380_000, 400_000)?.aviso).toContain('/flujo-director:guardar-progreso')
+  expect(mem(380_000, 400_000)?.aviso).toContain('/agent-director:guardar-progreso')
   expect(svgBarra(55, '#d29922')).toContain('fill="#d29922"')
 })
 
@@ -654,11 +654,11 @@ test('terminal: la línea corta añade chat largo / cambia de chat', async () =>
 })
 
 test('agentes de plugin con espacio de nombres: marcan el paso y se etiquetan sin prefijo', async () => {
-  expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'flujo-director:tester' })).toBe('tester')
-  expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'flujo-director:reviewer' })).toBe('reviewer')
-  expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'flujo-director:Explore' })).toBe('Explore')
+  expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'agent-director:tester' })).toBe('tester')
+  expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'agent-director:reviewer' })).toBe('reviewer')
+  expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'agent-director:Explore' })).toBe('Explore')
   expect(pasoDeHerramienta({ tool: 'Agent', subagent_type: 'otro:general-purpose' })).toBeUndefined()
-  expect(etiquetaHerramienta({ tool: 'Agent', subagent_type: 'flujo-director:implementer', description: 'panel' })).toBe('implementer · panel')
+  expect(etiquetaHerramienta({ tool: 'Agent', subagent_type: 'agent-director:implementer', description: 'panel' })).toBe('implementer · panel')
 })
 
 test('valorAjuste: userConfig primero, luego la variable de entorno, si no nada', () => {

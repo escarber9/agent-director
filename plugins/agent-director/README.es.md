@@ -1,4 +1,4 @@
-# flujo-director (plugin)
+# agent-director (plugin)
 
 **Español** | [English](README.md)
 
@@ -9,11 +9,11 @@ Plugin de Claude Code (Windows + PowerShell 5.1): director que delega en los age
 ## Instalación
 
 ```
-/plugin marketplace add escarber9/flujo-director
-/plugin install flujo-director@flujo-director
+/plugin marketplace add escarber9/agent-director
+/plugin install agent-director@agent-director
 ```
 
-Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: todas tienen valor por defecto (60/80/90/90/1) y se ajustan con `/config` o `/plugin configure flujo-director@flujo-director`.
+Al instalar, la CLI puede mostrar `5 userConfig options not yet set`. No es un error: todas tienen valor por defecto (60/80/90/90/1) y se ajustan con `/config` o `/plugin configure agent-director@agent-director`.
 
 Al reportar problemas, no incluyas rutas personales, tokens ni trozos de conversaciones.
 

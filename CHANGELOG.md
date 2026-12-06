@@ -2,6 +2,17 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.3.0] - 2026-12-05
+
+### Cambiado / Changed
+- El plugin, el marketplace y el repositorio pasan de `flujo-director` a `agent-director` (`escarber9/agent-director`). Rompe las instalaciones previas: hay que migrar. / The plugin, marketplace and repository are renamed from `flujo-director` to `agent-director` (`escarber9/agent-director`). This breaks existing installs: you must migrate.
+- Migración / Migration:
+  1. `claude plugin uninstall flujo-director@flujo-director`
+  2. `claude plugin marketplace remove flujo-director`
+  3. `claude plugin marketplace add escarber9/agent-director`
+  4. `claude plugin install agent-director@agent-director`
+- Los agentes pasan a llamarse `agent-director:Explore`, `agent-director:implementer`, etc.; actualiza tu `CLAUDE.md` si los nombras. Las opciones `audit_*` y variables `AUDIT_*` no cambian. / Agents are now named `agent-director:Explore`, `agent-director:implementer`, etc.; update your `CLAUDE.md` if you reference them. The `audit_*` options and `AUDIT_*` variables are unchanged.
+
 ## [0.2.1] - 2026-12-05
 
 ### Corregido / Fixed

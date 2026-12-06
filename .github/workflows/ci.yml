@@ -48,9 +48,9 @@ jobs:
 
       - name: Validar plugin
         shell: powershell
-        run: claude plugin validate plugins/flujo-director
+        run: claude plugin validate plugins/agent-director
 
       - name: Prueba del panel
         shell: powershell
-        working-directory: plugins/flujo-director
+        working-directory: plugins/agent-director
         run: claude plugin test .

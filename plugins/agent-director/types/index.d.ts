@@ -53,6 +53,6 @@ export type Vista = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'flujo-director': { vista: Shaped<Vista> }
+    'agent-director': { vista: Shaped<Vista> }
   }
 }

@@ -2,8 +2,8 @@
 # reanudar arrastra toda la historia del agente. Cualquier otro caso pasa en silencio.
 $ErrorActionPreference = 'SilentlyContinue'
 $script:Msg = @{
-  es = @{ bloqueo = 'Bloqueado por el plugin flujo-director: no reanudar agentes (arrastran toda su historia). Lanza uno nuevo con Agent y un pedido corto. Para desactivar este bloqueo: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0).' }
-  en = @{ bloqueo = 'Blocked by the flujo-director plugin: do not resume agents (they carry their whole history). Launch a new one with Agent and a short request. To turn off this block: option audit_guardia = 0 (or variable AUDIT_GUARDIA=0).' }
+  es = @{ bloqueo = 'Bloqueado por el plugin agent-director: no reanudar agentes (arrastran toda su historia). Lanza uno nuevo con Agent y un pedido corto. Para desactivar este bloqueo: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0).' }
+  en = @{ bloqueo = 'Blocked by the agent-director plugin: do not resume agents (they carry their whole history). Launch a new one with Agent and a short request. To turn off this block: option audit_guardia = 0 (or variable AUDIT_GUARDIA=0).' }
 }
 try {
   . (Join-Path $PSScriptRoot 'comun.ps1')
