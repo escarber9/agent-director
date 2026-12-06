@@ -34,6 +34,13 @@ jobs:
           }
           if ($fallo) { exit 1 }
 
+      - name: Lint (PSScriptAnalyzer y complejidad)
+        shell: powershell
+        run: |
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\lint.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Validar marketplace
         shell: powershell
         run: claude plugin validate .

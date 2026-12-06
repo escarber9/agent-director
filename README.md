@@ -35,6 +35,8 @@ Dentro de una sesión de Claude Code:
 /plugin install flujo-director@flujo-director
 ```
 
+Al instalar, la CLI puede mostrar `3 userConfig options not yet set`. No es un error: las tres opciones son opcionales y, si no las tocas, valen 60/80/90 (caché en minutos, aviso de chat largo y cambio de chat). Se ajustan con `/config` o con `/plugin configure flujo-director@flujo-director`.
+
 En la app de escritorio: + junto al cuadro de texto, Plugins, Add marketplace con `escarber9/flujo-director`, y después Add plugin.
 
 ## Variables AUDIT_*
@@ -110,6 +112,7 @@ El registro `auditoria\registro.jsonl` queda en tu carpeta de configuración; b�
 - Pruebas de los hooks: `powershell -NoProfile -ExecutionPolicy Bypass -File pruebas\probar-<x>.ps1` (auditoria, guardia, hook, no-reanudar, version).
 - Pruebas del panel: `cd plugins\flujo-director; claude plugin test .`
 - Validación: `claude plugin validate .` y `claude plugin validate plugins\flujo-director`.
+- Lint de los .ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File herramientaslint.ps1` (PSScriptAnalyzer + complejidad; requiere `Install-Module PSScriptAnalyzer -Scope CurrentUser`).
 
 ## Licencia
 
