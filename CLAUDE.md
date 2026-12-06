@@ -17,7 +17,8 @@ Plugin y marketplace de Claude Code (Windows, PowerShell 5.1).
 
 ## Reglas y descartes
 
-- Cada cambio del plugin sube `version` en plugin.json y añade su entrada en CHANGELOG.md (lo comprueba `probar-version.ps1`); sin subir versión los usuarios no reciben la actualización.
+- Si cambian archivos del plugin (todo `plugins/agent-director/` salvo `README*.md`), subir `version` en plugin.json y añadir su entrada en CHANGELOG.md (lo comprueba `probar-version.ps1` contra la última etiqueta); sin subir versión los usuarios no reciben la actualización.
+- Cambios solo de documentación o del repo (README*, CHANGELOG, SECURITY, LICENSE, `.github/`, `pruebas/`, `herramientas/`, CLAUDE.md) NO suben versión: Claude Code usa la versión para actualizar instalaciones y subirla por documentación solo hace ruido.
 - Nada fijo de una PC en el código (rutas, tamaños de contexto, TTL de caché): leerlo de ajustes, con valor por defecto.
 - Los hooks son PowerShell 5.1: sin `??`, `?.`, `&&`; los .ps1 con caracteres no ASCII llevan BOM UTF-8.
 - No hacer push ni crear tags sin permiso del usuario.

@@ -1,11 +1,11 @@
 # Registro de cambios
 
-Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
+Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`. La versión solo sube si cambian archivos del plugin (todo `plugins/agent-director/` salvo `README*.md`). / The version only bumps when plugin files change (everything under `plugins/agent-director/` except `README*.md`).
 
-## [0.3.1] - 2026-12-06
+## Unreleased / Sin versión (solo documentación)
 
 ### Añadido / Added
-- Formulario de issues de GitHub (`bug_report.yml`) y enlaces "Reportar un problema" en los README. / GitHub issue form (`bug_report.yml`) and "Report a problem" links in the READMEs.
+- (Solo documentación y repo, sin nueva versión del plugin. / Documentation and repo only, no new plugin version.) Formulario de issues de GitHub (`bug_report.yml`) y enlaces "Reportar un problema" en los README. / GitHub issue form (`bug_report.yml`) and "Report a problem" links in the READMEs.
 
 ## [0.3.0] - 2026-12-05
 
