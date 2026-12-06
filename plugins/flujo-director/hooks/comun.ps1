@@ -131,6 +131,91 @@ function Get-ArgsComando([string]$seg, [string[]]$valFlags) {
     return @{ pos = $pos; flags = $flags }
 }
 
+# Patrones y banderas de Get-EscrituraShell
+$script:ShTok = '("[^"]*"|''[^'']*''|[^\s,)"'';|&<>]+)'
+$script:ShAncla = '(?:^|[|;&({\r\n])[ \t]*(?:&[ \t]*)?'
+$script:ShSeg = '((?:"[^"]*"|''[^'']*''|[^|;&\r\n"''])*)'
+$script:ShValFlags = @('value', 'encoding', 'width', 'stream', 'filter', 'include', 'exclude', 'delimiter', 'itemtype', 'type', 'path', 'literalpath', 'filepath', 'destination', 'pspath', 'erroraction')
+$script:ShPathFlags = @('path', 'literalpath', 'filepath', 'pspath')
+
+# Registra una escritura de texto: ruta y lineas de su propia sentencia. $ctx: t, mask, sp, esc, dest
+function Add-EscrituraCtx($ctx, $ruta, $idx) {
+    if (-not $ruta) { return }
+    $sent = Get-SentenciaEn $ctx.t $ctx.mask $idx
+    [void]$ctx.esc.Add(@{ ruta = [string]$ruta; lineas = (Get-LineasSentencia $sent $ctx.sp.cuerpos) })
+}
+
+# Destino de Set-Content/Add-Content/...: una bandera de ruta o el primer argumento posicional
+function Get-DestinoEscritura($a) {
+    foreach ($f in $script:ShPathFlags) { if (($a.flags[$f] -is [string]) -and $a.flags[$f]) { return $a.flags[$f] } }
+    if ($a.pos.Count -gt 0) { return $a.pos[0] }
+    return $null
+}
+
+# PowerShell: Set-Content / Add-Content / Out-File / Tee-Object / tee / New-Item -Value
+function Find-EscriturasPowerShell($ctx) {
+    foreach ($m in [regex]::Matches($ctx.t, $script:ShAncla + '(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|tee(?=\s|$))\b' + $script:ShSeg, 'IgnoreCase')) {
+        if ($ctx.mask[$m.Groups[1].Index]) { continue }
+        $verbo = $m.Groups[1].Value.ToLower()
+        $a = Get-ArgsComando $m.Groups[2].Value $script:ShValFlags
+        if ($verbo -eq 'new-item' -and -not $a.flags.ContainsKey('value')) { continue }
+        $d = Get-DestinoEscritura $a
+        if ($d) { Add-EscrituraCtx $ctx $d $m.Groups[1].Index }
+    }
+}
+
+# Destino de copiar/mover: -Destination o el ultimo argumento
+function Get-DestinoCopia($a) {
+    if ($a.flags['destination'] -is [string]) { return $a.flags['destination'] }
+    $hayOrigen = $false
+    foreach ($f in $script:ShPathFlags) { if ($a.flags.ContainsKey($f)) { $hayOrigen = $true } }
+    if ($a.pos.Count -ge 2 -or ($hayOrigen -and $a.pos.Count -ge 1)) { return $a.pos[$a.pos.Count - 1] }
+    return $null
+}
+
+# Copiar / mover hacia un archivo (no escribe texto nuevo)
+function Find-CopiasMovimientos($ctx) {
+    foreach ($m in [regex]::Matches($ctx.t, $script:ShAncla + '(Copy-Item|Move-Item|cp|mv|copy|move)(?=\s|$)' + $script:ShSeg, 'IgnoreCase')) {
+        if ($ctx.mask[$m.Groups[1].Index]) { continue }
+        $a = Get-ArgsComando $m.Groups[2].Value $script:ShValFlags
+        $d = Get-DestinoCopia $a
+        if ($d) { [void]$ctx.dest.Add($d) }
+    }
+}
+
+# .NET: [IO.File]::WriteAllText(ruta, ...) / AppendAllText / Create ; Copy/Move(origen, destino)
+function Find-EscriturasNet($ctx) {
+    foreach ($m in [regex]::Matches($ctx.t, '\[(?:System\.)?IO\.File\]::(?:Write|Append|Create)\w*\(\s*' + $script:ShTok, 'IgnoreCase')) {
+        if (-not $ctx.mask[$m.Index]) { Add-EscrituraCtx $ctx $m.Groups[1].Value.Trim('"', "'") $m.Index }
+    }
+    foreach ($m in [regex]::Matches($ctx.t, '\[(?:System\.)?IO\.File\]::(?:Copy|Move)\(\s*' + $script:ShTok + '\s*,\s*' + $script:ShTok, 'IgnoreCase')) {
+        if (-not $ctx.mask[$m.Index]) { [void]$ctx.dest.Add($m.Groups[2].Value.Trim('"', "'")) }
+    }
+}
+
+# Redireccion > / >> hacia algo con extension (se ignoran 2>&1, >$null, >/dev/null, >= y los > dentro de comillas)
+function Find-Redirecciones($ctx) {
+    foreach ($m in [regex]::Matches($ctx.t, '(?<![\d&<>=\-|])>{1,2}(?![&=>])[ \t]*' + $script:ShTok)) {
+        if ($ctx.mask[$m.Index]) { continue }
+        $d = $m.Groups[1].Value.Trim('"', "'")
+        if ($d -match '\.\w{1,8}$') { Add-EscrituraCtx $ctx $d $m.Index }
+    }
+}
+
+# Une destinos y escrituras (sin $null, /dev/null ni nul) en el resultado final
+function Get-ResultadoEscritura($ctx) {
+    $nulo = '^(\$null|/dev/null|nul)$'
+    $escF = @($ctx.esc | Where-Object { $_.ruta -and ($_.ruta -notmatch $nulo) })
+    $todos = @(@($ctx.dest) + @($escF | ForEach-Object { $_.ruta }))
+    $ds = @($todos | Where-Object { $_ -and ($_ -notmatch $nulo) } | Select-Object -Unique)
+    $porRuta = @{}
+    foreach ($e in $escF) { if (-not $porRuta.ContainsKey($e.ruta) -or $porRuta[$e.ruta] -lt $e.lineas) { $porRuta[$e.ruta] = $e.lineas } }
+    $escrituras = @($porRuta.Keys | ForEach-Object { @{ ruta = $_; lineas = [int]$porRuta[$_] } })
+    $max = 0
+    foreach ($e in $escrituras) { if ($e.lineas -gt $max) { $max = $e.lineas } }
+    return @{ destinos = $ds; escrituras = $escrituras; lineas = $max }
+}
+
 # Archivos que un comando Bash/PowerShell escribe (mejor esfuerzo).
 # Devuelve @{ destinos = rutas de todo lo que toca (escribir, copiar o mover);
 #             escrituras = @(@{ ruta; lineas }) solo las que escriben texto (Set-Content, >, tee, heredoc...);
@@ -139,66 +224,13 @@ function Get-ArgsComando([string]$seg, [string[]]$valFlags) {
 # sentencia (cuerpos de heredoc/here-string ligados a ella + su texto), nunca las del comando entero.
 function Get-EscrituraShell([string]$cmd) {
     $sp = Split-Cuerpos $cmd
-    $t = $sp.texto
-    $mask = Get-MascaraComillas $t
-    $dest = New-Object System.Collections.ArrayList
-    $esc = New-Object System.Collections.ArrayList
-    $tok = '("[^"]*"|''[^'']*''|[^\s,)"'';|&<>]+)'
-    $ancla = '(?:^|[|;&({\r\n])[ \t]*(?:&[ \t]*)?'
-    $seg = '((?:"[^"]*"|''[^'']*''|[^|;&\r\n"''])*)'
-    $valFlags = @('value', 'encoding', 'width', 'stream', 'filter', 'include', 'exclude', 'delimiter', 'itemtype', 'type', 'path', 'literalpath', 'filepath', 'destination', 'pspath', 'erroraction')
-    $pathFlags = @('path', 'literalpath', 'filepath', 'pspath')
-    $addEsc = {
-        param($ruta, $idx)
-        if (-not $ruta) { return }
-        $sent = Get-SentenciaEn $t $mask $idx
-        [void]$esc.Add(@{ ruta = [string]$ruta; lineas = (Get-LineasSentencia $sent $sp.cuerpos) })
+    $ctx = @{
+        t = $sp.texto; sp = $sp; mask = (Get-MascaraComillas $sp.texto)
+        dest = (New-Object System.Collections.ArrayList); esc = (New-Object System.Collections.ArrayList)
     }
-
-    # PowerShell: Set-Content / Add-Content / Out-File / Tee-Object / tee / New-Item -Value
-    foreach ($m in [regex]::Matches($t, $ancla + '(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|tee(?=\s|$))\b' + $seg, 'IgnoreCase')) {
-        if ($mask[$m.Groups[1].Index]) { continue }
-        $verbo = $m.Groups[1].Value.ToLower()
-        $a = Get-ArgsComando $m.Groups[2].Value $valFlags
-        if ($verbo -eq 'new-item' -and -not $a.flags.ContainsKey('value')) { continue }
-        $d = $null
-        foreach ($f in $pathFlags) { if (-not $d -and ($a.flags[$f] -is [string])) { $d = $a.flags[$f] } }
-        if (-not $d -and $a.pos.Count -gt 0) { $d = $a.pos[0] }
-        if ($d) { & $addEsc $d $m.Groups[1].Index }
-    }
-    # Copiar / mover hacia un archivo: el destino es -Destination o el ultimo argumento (no escribe texto nuevo)
-    foreach ($m in [regex]::Matches($t, $ancla + '(Copy-Item|Move-Item|cp|mv|copy|move)(?=\s|$)' + $seg, 'IgnoreCase')) {
-        if ($mask[$m.Groups[1].Index]) { continue }
-        $a = Get-ArgsComando $m.Groups[2].Value $valFlags
-        $d = $null
-        if ($a.flags['destination'] -is [string]) { $d = $a.flags['destination'] }
-        else {
-            $hayOrigen = $false; foreach ($f in $pathFlags) { if ($a.flags.ContainsKey($f)) { $hayOrigen = $true } }
-            if ($a.pos.Count -ge 2 -or ($hayOrigen -and $a.pos.Count -ge 1)) { $d = $a.pos[$a.pos.Count - 1] }
-        }
-        if ($d) { [void]$dest.Add($d) }
-    }
-    # .NET: [IO.File]::WriteAllText(ruta, ...) / AppendAllText / Create ; Copy/Move(origen, destino)
-    foreach ($m in [regex]::Matches($t, '\[(?:System\.)?IO\.File\]::(?:Write|Append|Create)\w*\(\s*' + $tok, 'IgnoreCase')) {
-        if (-not $mask[$m.Index]) { & $addEsc $m.Groups[1].Value.Trim('"', "'") $m.Index }
-    }
-    foreach ($m in [regex]::Matches($t, '\[(?:System\.)?IO\.File\]::(?:Copy|Move)\(\s*' + $tok + '\s*,\s*' + $tok, 'IgnoreCase')) {
-        if (-not $mask[$m.Index]) { [void]$dest.Add($m.Groups[2].Value.Trim('"', "'")) }
-    }
-    # Redireccion > / >> hacia algo con extension (se ignoran 2>&1, >$null, >/dev/null, >= y los > dentro de comillas)
-    foreach ($m in [regex]::Matches($t, '(?<![\d&<>=\-|])>{1,2}(?![&=>])[ \t]*' + $tok)) {
-        if ($mask[$m.Index]) { continue }
-        $d = $m.Groups[1].Value.Trim('"', "'")
-        if ($d -match '\.\w{1,8}$') { & $addEsc $d $m.Index }
-    }
-    $nulo = '^(\$null|/dev/null|nul)$'
-    $escF = @($esc | Where-Object { $_.ruta -and ($_.ruta -notmatch $nulo) })
-    $todos = @(@($dest) + @($escF | ForEach-Object { $_.ruta }))
-    $ds = @($todos | Where-Object { $_ -and ($_ -notmatch $nulo) } | Select-Object -Unique)
-    $porRuta = @{}
-    foreach ($e in $escF) { if (-not $porRuta.ContainsKey($e.ruta) -or $porRuta[$e.ruta] -lt $e.lineas) { $porRuta[$e.ruta] = $e.lineas } }
-    $escrituras = @($porRuta.Keys | ForEach-Object { @{ ruta = $_; lineas = [int]$porRuta[$_] } })
-    $max = 0
-    foreach ($e in $escrituras) { if ($e.lineas -gt $max) { $max = $e.lineas } }
-    return @{ destinos = $ds; escrituras = $escrituras; lineas = $max }
+    Find-EscriturasPowerShell $ctx
+    Find-CopiasMovimientos $ctx
+    Find-EscriturasNet $ctx
+    Find-Redirecciones $ctx
+    return (Get-ResultadoEscritura $ctx)
 }
