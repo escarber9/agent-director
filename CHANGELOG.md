@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.1.4] - 2026-12-05
+
+### Añadido
+- Pausa automática por límite de 5 h: el panel guarda el % de uso y la hora de reinicio en `auditoria/limite.json`; el hook `limite.ps1` (PreToolUse, matcher `*`), al pasar el umbral (defecto 90; opción `audit_limite_pausa` o variable `AUDIT_LIMITE_PAUSA`; 0 = apagado), bloquea todo salvo leer/escribir `PLAN.md`/`PROGRESO.md`, `git add`/`git commit`/`git status`/`git diff` y la skill guardar-progreso; avisa la hora de reinicio y sugiere proponer una tarea programada que retome con "continúa". Si el archivo falta, es viejo (`AUDIT_LIMITE_VIGENCIA_MIN`, defecto 15) o el reinicio ya pasó, no bloquea.
+- README y SECURITY: al reportar problemas no incluir rutas personales, tokens ni trozos de conversaciones.
+
 ## [0.1.3] - 2026-12-05
 
 ### Cambiado

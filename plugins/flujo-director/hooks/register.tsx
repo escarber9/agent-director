@@ -17,10 +17,23 @@ export function rutaRegistro(env: EntornoRuta | undefined, respaldo: string): st
   return home ? `${home.replace(/[\\/]+$/, '')}/.claude/auditoria/registro.jsonl` : respaldo
 }
 
+// Archivo de estado del límite de 5 h (lo lee el hook limite.ps1): AUDIT_LIMITE, o junto al registro.
+export function rutaLimite(env: (EntornoRuta & { AUDIT_LIMITE?: string }) | undefined, respaldo: string): string {
+  if (env?.AUDIT_LIMITE) return env.AUDIT_LIMITE
+
+  return rutaRegistro({ ...env, AUDIT_REGISTRO: undefined }, respaldo).replace(/registro\.jsonl$/, 'limite.json')
+}
+
 const REGISTRO = rutaRegistro(
   (globalThis as { process?: { env?: EntornoRuta } }).process?.env,
   REGISTRO_RESPALDO,
 )
+const LIMITE_RESPALDO = '.claude/auditoria/limite.json'
+const LIMITE_ARCHIVO = rutaLimite(
+  (globalThis as { process?: { env?: EntornoRuta } }).process?.env,
+  LIMITE_RESPALDO,
+)
+const REFRESCO_LIMITE_MS = 5 * 60 * 1000
 const MAX_LECTURA = 1024 * 1024
 const MAX_HECHOS = 8
 const MAX_ACTIVIDAD = 3
@@ -522,6 +535,40 @@ export function limiteCincoHoras(limites: unknown): number {
   return typeof f?.percentUsed === 'number' ? f.percentUsed : -1
 }
 
+// Hora de reinicio (ISO) de la ventana de 5 h; null si no viene o no es una fecha válida.
+export function reinicioCincoHoras(limites: unknown): string | null {
+  const f = lista(limites).find(
+    l => l !== null && typeof l === 'object' && (l as { kind?: unknown }).kind === 'five_hour',
+  ) as { resetsAt?: unknown } | undefined
+  const r = f?.resetsAt
+
+  return typeof r === 'string' && !Number.isNaN(Date.parse(r)) ? r : null
+}
+
+export type EstadoLimite = { pct: number; reinicio: string | null; ts: number }
+
+// ¿Hay que reescribir limite.json? Sí si no hay anterior, cambió pct o reinicio, o pasó el refresco.
+export function debeEscribirLimite(previo: EstadoLimite | undefined, nuevo: EstadoLimite, refrescoMs: number = REFRESCO_LIMITE_MS): boolean {
+  if (!previo) return true
+  if (previo.pct !== nuevo.pct || previo.reinicio !== nuevo.reinicio) return true
+
+  return nuevo.ts - previo.ts >= refrescoMs
+}
+
+let ultimoLimite: EstadoLimite | undefined
+
+async function escribirLimite($: any, pct: number, reinicio: string | null): Promise<void> {
+  try {
+    if (pct < 0) return
+    const nuevo: EstadoLimite = { pct, reinicio, ts: Date.now() }
+    if (!debeEscribirLimite(ultimoLimite, nuevo)) return
+    await $.fs.write(LIMITE_ARCHIVO, JSON.stringify(nuevo))
+    ultimoLimite = nuevo
+  } catch {
+    // sin archivo de límite: el panel sigue
+  }
+}
+
 async function leerRegistro($: any): Promise<string> {
   const { size } = await $.fs.stat(REGISTRO)
   const offset = Math.max(0, size - MAX_LECTURA)
@@ -597,6 +644,7 @@ async function consultarUso($: any): Promise<void> {
     const tokens = typeof u?.context?.tokens === 'number' ? u.context.tokens : 0
     const limite = limiteCincoHoras(u?.rateLimits)
     const ventana = limiteCompactacion(u?.context)
+    await escribirLimite($, limite, reinicioCincoHoras(u?.rateLimits))
     await update($, vista, (v: Vista) => conConsumo(v, tokens, limite, ventana))
   } catch {
     // sin datos de uso: el panel sigue

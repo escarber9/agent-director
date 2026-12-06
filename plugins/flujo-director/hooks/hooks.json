@@ -3,6 +3,10 @@
   "hooks": {
     "PreToolUse": [
       {
+        "matcher": "*",
+        "hooks": [{ "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/limite.ps1\"", "timeout": 15 }]
+      },
+      {
         "matcher": "Read|Bash|PowerShell",
         "hooks": [{ "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/hooks/alarma-lectura.ps1\"", "timeout": 15 }]
       },
