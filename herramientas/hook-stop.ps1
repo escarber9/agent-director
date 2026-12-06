@@ -1,7 +1,7 @@
 # Hook Stop: corre pruebas\probar-*.ps1 y el lint completo. exit 2 + resumen en stderr si algo falla.
 $entrada = [Console]::In.ReadToEnd()
 $activo = $false
-try { $activo = [bool](($entrada | ConvertFrom-Json).stop_hook_active) } catch { }
+try { $activo = [bool](($entrada | ConvertFrom-Json).stop_hook_active) } catch { Write-Verbose "ignorado (best effort): $_" }
 if ($activo) { exit 0 }
 $raiz = Split-Path $PSScriptRoot -Parent
 $fallos = @()

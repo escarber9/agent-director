@@ -2,6 +2,11 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.1.2] - 2026-12-05
+
+### Cambiado
+- `auditoria.ps1`: los `catch` vacíos ahora registran el error con `Write-Verbose` (sin cambio de comportamiento); así el lint no necesita excluir la regla.
+
 ## [0.1.1] - 2026-12-05
 
 ### Cambiado
