@@ -54,14 +54,25 @@ function Write-RegistroLectura($via, $archivo, $kb, $bloquear) {
   "{0} | LIDER | {1} | {2} | {3} KB | bloqueado={4}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $via, $archivo, $kb, $bloquear | Add-Content -LiteralPath $log -Encoding UTF8
 }
 
+$script:Msg = @{
+  es = @{
+    deny = '⛔ Lectura bloqueada: el líder intentó leer {0} ({1} KB) con {2}. Se delega a Explore.'
+    razon = '[HOOK-BLOQUEO] Bloqueado por la regla del plugin flujo-director: {0} pesa {1} KB. Pídele al agente Explore que lo lea y te dé un informe corto. Si solo necesitas unas líneas, usa Read con offset y limit (máximo {3}), o filtra con grep/head/Select-String. Para ajustar o desactivar este bloqueo: variables AUDIT_LECTURA_KB (0 = apagado) y AUDIT_LECTURA_LINEAS.'
+  }
+  en = @{
+    deny = '⛔ Read blocked: the leader tried to read {0} ({1} KB) with {2}. Delegated to Explore.'
+    razon = '[HOOK-BLOQUEO] Blocked by the flujo-director plugin rule: {0} is {1} KB. Ask the Explore agent to read it and give you a short report. If you only need a few lines, use Read with offset and limit (maximum {3}), or filter with grep/head/Select-String. To adjust or turn off this block: variables AUDIT_LECTURA_KB (0 = off) and AUDIT_LECTURA_LINEAS.'
+  }
+}
+
 function Write-DenyLectura($archivo, $kb, $via) {
   $nombre = Split-Path $archivo -Leaf
   @{
-    systemMessage = "⛔ Lectura bloqueada: el líder intentó leer $nombre ($kb KB) con $via. Se delega a Explore."
+    systemMessage = Get-Texto $script:Msg 'deny' @($nombre, $kb, $via)
     hookSpecificOutput = @{
       hookEventName = 'PreToolUse'
       permissionDecision = 'deny'
-      permissionDecisionReason = "[HOOK-BLOQUEO] Bloqueado por la regla del plugin flujo-director: $nombre pesa $kb KB. Pídele al agente Explore que lo lea y te dé un informe corto. Si solo necesitas unas líneas, usa Read con offset y limit (máximo $limiteLineas), o filtra con grep/head/Select-String. Para ajustar o desactivar este bloqueo: variables AUDIT_LECTURA_KB (0 = apagado) y AUDIT_LECTURA_LINEAS."
+      permissionDecisionReason = Get-Texto $script:Msg 'razon' @($nombre, $kb, $via, $limiteLineas)
     }
   } | ConvertTo-Json -Compress
 }

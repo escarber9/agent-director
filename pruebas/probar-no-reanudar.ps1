@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Continue'
+$env:AUDIT_IDIOMA = 'es'   # los textos que se comparan son los en espanol (la PC de pruebas puede estar en otro idioma)
 $plug = Join-Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'plugins') 'flujo-director'
 $hook = Join-Path $plug 'hooks\no-reanudar.ps1'
 $script:n = 0; $script:tot = 0

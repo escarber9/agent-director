@@ -51,7 +51,14 @@ import {
   pedirUso,
   terminarUso,
   CTL_USO_INICIAL,
+  fijarIdioma,
+  resolverIdioma,
+  tx,
 } from './register'
+
+// Los textos que se comparan son los en español: sin esto, register() tomaría el idioma de la PC de pruebas.
+const envPrueba = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
+if (envPrueba) envPrueba.AUDIT_IDIOMA = 'es'
 
 // Respuesta de $.fs.stat de un archivo con ese tamaño.
 const stat = (size: number) => ({ kind: 'file' as const, size, mtimeMs: 0, isLink: false })
@@ -694,4 +701,43 @@ test('escribir límite: primera vez, cambio y refresco de 5 min', async () => {
   expect(debeEscribirLimite(base, { ...base, pct: 51, ts: base.ts + 1000 })).toBe(true)
   expect(debeEscribirLimite(base, { ...base, reinicio: 'B', ts: base.ts + 1000 })).toBe(true)
   expect(debeEscribirLimite(base, { ...base, ts: base.ts + 5 * 60_000 })).toBe(true)
+})
+
+test('idioma: la opción manda; sin ella, el idioma del sistema (es -> es, otro -> en)', async () => {
+  expect(resolverIdioma('en', 'es-ES')).toBe('en')
+  expect(resolverIdioma('es', 'en-US')).toBe('es')
+  expect(resolverIdioma(' EN ', undefined)).toBe('en')
+  expect(resolverIdioma(undefined, 'es-MX')).toBe('es')
+  expect(resolverIdioma('', 'fr-FR')).toBe('en')
+  expect(resolverIdioma('auto', 'es')).toBe('es')
+  expect(resolverIdioma('xx', 'de')).toBe('en')
+  expect(resolverIdioma(undefined, undefined)).toBe('en')
+})
+
+test('idioma en: textos del panel en inglés (y de vuelta a español)', async () => {
+  const v = { ...BASE, tokens: 81_000, ventana: 100_000, ultimoMs: 67_000, ultimoFin: Date.parse('2026-12-05T13:05:00'), cacheFin: 1_000_000 + 47 * MIN }
+  fijarIdioma('en')
+  try {
+    expect(armarLineas(BASE, 0)[0]?.texto).toBe('⚪ Idle')
+    expect(armarLineas({ ...BASE, trabajando: true, turnoInicio: 1000 }, 66_000)[0]?.texto).toBe('● Working · 1:05')
+    expect(datosCabecera(BASE, 0).estado).toBe('Idle')
+    expect(datosCabecera(v, 1_000_000).ultimo).toBe('Last reply: 1:05 PM')
+    expect(datosCabecera(v, 1_000_000).tardo).toBe('took 1 min 7 s')
+    expect(datosCache(v, 1_000_000)?.texto).toBe('Cache: 47 min')
+    expect(datosCache(v, 1_000_000 + 48 * MIN)?.texto).toBe('Cache expired')
+    expect(datosMemoria(v)).toMatchObject({ titulo: 'Chat memory', texto: '81k of 100k · 81%' })
+    expect(datosMemoria(v)?.aviso).toBe('⚠ Long chat: when this task is done, save progress and open a new one')
+    expect(lineaResumen(v, 1_000_000)).toContain('Memory 81k/100k · ⚠ long chat · Cache 47 min')
+    expect(etiquetaHerramienta({ tool: 'Read', file_path: 'D:/x/a.ts' })).toBe('Read a.ts')
+    expect(etiquetaHerramienta({ tool: 'Bash' })).toBe('Run command')
+    expect(etiquetaHerramienta({ tool: 'Grep', pattern: 'foo' })).toBe('Search foo')
+    expect(tx('flujo')).toBe('Flow')
+    expect(tx('noExiste')).toBe('noExiste')
+    const f = { ...BASE, entradas: [{ ts: '', estado: 'terminado', pasos: [{ paso: 'tester', estado: 'falta', motivo: '' }], avisado: true, bloqueos: ['x'] }] }
+    expect(avisoLineas(f)).toEqual(['✗ Missing tester · leader notified', '⚠ 1 action(s) blocked by hooks'])
+  } finally {
+    fijarIdioma('es')
+  }
+  expect(armarLineas(BASE, 0)[0]?.texto).toBe('⚪ En espera')
+  expect(avisoLineas({ ...BASE, entradas: [{ ts: '', estado: 'terminado', pasos: [{ paso: 'tester', estado: 'falta', motivo: '' }], avisado: false, bloqueos: [] }] })).toEqual(['✗ Falta tester · sin avisar'])
 })

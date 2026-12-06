@@ -3,13 +3,34 @@
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+$script:Msg = @{
+  es = @{
+    deny = '⛔ Bloqueado: el líder intentó escribir {0} líneas de código en {1}. Se delega a implementer.'
+    denyRazon = '[HOOK-BLOQUEO] Regla del plugin flujo-director: el líder solo hace cambios mínimos de código (hasta {2} líneas). Este cambio ({0} líneas) delégalo al agente implementer con instrucciones claras y pide un informe corto. Para desactivar o ajustar: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0); para subir el límite, AUDIT_MAX_LINEAS.'
+    push = 'Subir a remoto (git push) requiere tu aprobación.'
+    pantalla = 'pantalla'
+    navegador = 'navegador'
+    deniegaUi = '⛔ Bloqueado: el líder intentó usar {0} ({1}). Se delega a implementer.'
+    deniegaUiRazon = '[HOOK-BLOQUEO] Regla del plugin flujo-director: control de pantalla y navegador solo los usa el agente implementer. Delégale la tarea con un informe corto. Para desactivar este bloqueo: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0).'
+  }
+  en = @{
+    deny = '⛔ Blocked: the leader tried to write {0} lines of code in {1}. Delegated to implementer.'
+    denyRazon = '[HOOK-BLOQUEO] flujo-director plugin rule: the leader only makes minimal code changes (up to {2} lines). Delegate this change ({0} lines) to the implementer agent with clear instructions and ask for a short report. To turn off or adjust: option audit_guardia = 0 (or variable AUDIT_GUARDIA=0); to raise the limit, AUDIT_MAX_LINEAS.'
+    push = 'Pushing to a remote (git push) requires your approval.'
+    pantalla = 'screen control'
+    navegador = 'the browser'
+    deniegaUi = '⛔ Blocked: the leader tried to use {0} ({1}). Delegated to implementer.'
+    deniegaUiRazon = '[HOOK-BLOQUEO] flujo-director plugin rule: screen and browser control are only used by the implementer agent. Delegate the task with a short report. To turn off this block: option audit_guardia = 0 (or variable AUDIT_GUARDIA=0).'
+  }
+}
+
 function Write-Deny([int]$n, [string]$nombre, [int]$max) {
   @{
-    systemMessage = "⛔ Bloqueado: el líder intentó escribir $n líneas de código en $nombre. Se delega a implementer."
+    systemMessage = Get-Texto $script:Msg 'deny' @($n, $nombre)
     hookSpecificOutput = @{
       hookEventName = 'PreToolUse'
       permissionDecision = 'deny'
-      permissionDecisionReason = "[HOOK-BLOQUEO] Regla del plugin flujo-director: el líder solo hace cambios mínimos de código (hasta $max líneas). Este cambio ($n líneas) delégalo al agente implementer con instrucciones claras y pide un informe corto. Para desactivar o ajustar: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0); para subir el límite, AUDIT_MAX_LINEAS."
+      permissionDecisionReason = Get-Texto $script:Msg 'denyRazon' @($n, $nombre, $max)
     }
   } | ConvertTo-Json -Compress
 }
@@ -24,7 +45,7 @@ function Write-AskPush {
   @{ hookSpecificOutput = @{
       hookEventName = 'PreToolUse'
       permissionDecision = 'ask'
-      permissionDecisionReason = 'Subir a remoto (git push) requiere tu aprobación.'
+      permissionDecisionReason = Get-Texto $script:Msg 'push'
   } } | ConvertTo-Json -Compress
 }
 
@@ -64,15 +85,15 @@ function Invoke-GuardiaEdicion($d, [string]$t, [int]$max) {
 function Invoke-GuardiaPantalla($d, [string]$t) {
   if ($d.agent_id) { return }
   $tipo = $null
-  if ($t.StartsWith('mcp__computer-use__')) { $tipo = 'pantalla' }
-  elseif ($t.StartsWith('mcp__Claude_Browser__') -or $t.StartsWith('mcp__claude-in-chrome__')) { $tipo = 'navegador' }
+  if ($t.StartsWith('mcp__computer-use__')) { $tipo = Get-Texto $script:Msg 'pantalla' }
+  elseif ($t.StartsWith('mcp__Claude_Browser__') -or $t.StartsWith('mcp__claude-in-chrome__')) { $tipo = Get-Texto $script:Msg 'navegador' }
   if (-not $tipo) { return }
   @{
-    systemMessage = "⛔ Bloqueado: el líder intentó usar $tipo ($t). Se delega a implementer."
+    systemMessage = Get-Texto $script:Msg 'deniegaUi' @($tipo, $t)
     hookSpecificOutput = @{
       hookEventName = 'PreToolUse'
       permissionDecision = 'deny'
-      permissionDecisionReason = '[HOOK-BLOQUEO] Regla del plugin flujo-director: control de pantalla y navegador solo los usa el agente implementer. Delégale la tarea con un informe corto. Para desactivar este bloqueo: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0).'
+      permissionDecisionReason = Get-Texto $script:Msg 'deniegaUiRazon'
     }
   } | ConvertTo-Json -Compress
 }

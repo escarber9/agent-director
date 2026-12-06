@@ -11,10 +11,18 @@ function Test-DirectorActivo {
   return $true
 }
 
-# Ruta del texto (DIRECTOR_ARCHIVO solo para pruebas)
+# Archivo del texto segun el idioma: director.md (es) o director.en.md (en); si falta el del idioma, el otro
+# (DIRECTOR_ARCHIVO fija la ruta, solo para pruebas)
 function Get-RutaDirector {
   if ($env:DIRECTOR_ARCHIVO) { return $env:DIRECTOR_ARCHIVO }
-  return (Join-Path (Split-Path $PSScriptRoot -Parent) 'director.md')
+  $raiz = Split-Path $PSScriptRoot -Parent
+  $nombres = @('director.md', 'director.en.md')
+  if ((Get-IdiomaPlugin) -eq 'en') { $nombres = @('director.en.md', 'director.md') }
+  foreach ($n in $nombres) {
+    $r = Join-Path $raiz $n
+    if (Test-Path -LiteralPath $r) { return $r }
+  }
+  return (Join-Path $raiz $nombres[0])
 }
 
 function Get-TextoDirector {
@@ -39,6 +47,7 @@ function Invoke-Director {
 }
 
 try {
+  . (Join-Path $PSScriptRoot 'comun.ps1')
   Invoke-Director
   exit 0
 }

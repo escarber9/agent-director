@@ -2,6 +2,17 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`.
 
+## [0.2.0] - 2026-12-05
+
+### Añadido / Added
+- Idioma de los mensajes (español o inglés): opción `audit_idioma` (texto `es` o `en`; variable `AUDIT_IDIOMA`). Vacía = automático según el idioma de la interfaz de Windows (español → `es`; cualquier otro → `en`). Afecta a los avisos y bloqueos de los hooks, al informe y toast del auditor, al panel y a la regla de director (`director.md` en español, `director.en.md` en inglés).
+- Language of the messages (Spanish or English): option `audit_idioma` (string `es` or `en`; variable `AUDIT_IDIOMA`). Empty = automatic from the Windows UI language (Spanish → `es`; anything else → `en`). It covers hook notices and blocks, the auditor report and toast, the panel and the director rule (`director.md` in Spanish, `director.en.md` in English).
+- El auditor acepta `Without tester: <reason>` además de `Sin tester: <razón>` / The auditor accepts `Without tester: <reason>` as well as `Sin tester: <razón>`.
+- `pruebas/probar-idioma.ps1` y pruebas del panel en inglés / `pruebas/probar-idioma.ps1` and English panel tests.
+
+### Cambiado / Changed
+- En español (Windows en español) el comportamiento por defecto no cambia. / With Windows in Spanish the default behavior is unchanged.
+
 ## [0.1.7] - 2026-12-05
 
 ### Cambiado

@@ -30,6 +30,41 @@ function Get-OpcionPlugin([string]$nombre, [int]$defecto) {
     return (Get-IntEnv $nombre $defecto)
 }
 
+# Opcion de texto del plugin: userConfig (CLAUDE_PLUGIN_OPTION_<NOMBRE>), luego la variable <NOMBRE>; '' si no hay
+function Get-OpcionTexto([string]$nombre) {
+    foreach ($n in @(('CLAUDE_PLUGIN_OPTION_' + $nombre), $nombre)) {
+        $v = ([string][Environment]::GetEnvironmentVariable($n)).Trim()
+        if ($v) { return $v }
+    }
+    return ''
+}
+
+# Idioma del sistema (dos letras). AUDIT_CULTURA solo para pruebas; si falla la lectura, 'es'
+function Get-IdiomaSistema {
+    if ($env:AUDIT_CULTURA) { return $env:AUDIT_CULTURA.Trim().ToLower() }
+    try { return (Get-UICulture).TwoLetterISOLanguageName.ToLower() }
+    catch { return 'es' }
+}
+
+# Idioma de los mensajes del plugin: 'es' o 'en'.
+# Opcion audit_idioma (CLAUDE_PLUGIN_OPTION_AUDIT_IDIOMA) o variable AUDIT_IDIOMA; si no hay o no es es/en,
+# automatico: interfaz de Windows en espanol -> 'es'; cualquier otra -> 'en'.
+function Get-IdiomaPlugin {
+    $o = (Get-OpcionTexto 'AUDIT_IDIOMA').ToLower()
+    if ($o -match '^(es|en)') { return $Matches[1] }
+    if ((Get-IdiomaSistema) -eq 'es') { return 'es' }
+    return 'en'
+}
+
+# Mensaje de una tabla @{ es = @{ clave = texto }; en = @{ ... } } en el idioma del plugin (si falta, el espanol).
+# Los textos llevan marcadores {0}, {1}... que se rellenan con $valores.
+function Get-Texto($tabla, [string]$clave, [object[]]$valores = @()) {
+    $t = $tabla[(Get-IdiomaPlugin)][$clave]
+    if ($null -eq $t) { $t = $tabla['es'][$clave] }
+    if ($valores.Count -eq 0) { return [string]$t }
+    return ([string]$t -f $valores)
+}
+
 # Carpeta .claude del usuario: CLAUDE_CONFIG_DIR o %USERPROFILE%\.claude
 function Get-UserClaudeDir {
     if ($env:CLAUDE_CONFIG_DIR) { return $env:CLAUDE_CONFIG_DIR }
