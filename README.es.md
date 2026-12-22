@@ -10,9 +10,9 @@ Un plugin de Claude Code para trabajar con un flujo de "director": un modelo cap
 
 **Trae:**
 
-- **4 agentes con modelo fijo**: `agent-director:Explore` (lee) y `agent-director:tester` (prueba) en Haiku; `agent-director:implementer` (escribe) y `agent-director:reviewer` (revisa) en Sonnet. Para cambiarlos, edita `model:` en `agents\*.md`.
+- **5 agentes con modelo fijo**: `agent-director:Explore` (lee) y `agent-director:tester` (prueba) en Haiku; `agent-director:implementer` (escribe código), `agent-director:operator` (navegador, control de pantalla y apps externas) y `agent-director:reviewer` (revisa) en Sonnet. Para cambiarlos, edita `model:` en `agents\*.md`.
 - **Regla de director** al iniciar cada chat (`director.md`; opción `director_auto`).
-- **Guardia** (`guardia.ps1`, `alarma-lectura.ps1`; opción `audit_guardia`): avisa o bloquea lecturas grandes y escrituras excesivas del líder. **No reanudar** (`no-reanudar.ps1`): bloquea `SendMessage` a agentes ya creados.
+- **Guardia** (`guardia.ps1`, `alarma-lectura.ps1`; opción `audit_guardia`): avisa o bloquea lecturas grandes y escrituras excesivas del líder; pantalla y navegador se delegan a `operator`, y los archivos temporales (carpeta temporal, `CLAUDE_CODE_TMPDIR`) escritos con Edit/Write, no por terminal, no cuentan para el límite de líneas. **No reanudar** (`no-reanudar.ps1`): bloquea `SendMessage` a agentes ya creados.
 - **Auditor** (`auditoria.ps1`, hook `Stop`): al terminar cada turno revisa que se hicieron los pasos esperados y avisa una vez si falta alguno.
 - **Pausa por límite de 5 h** (`limite.ps1`) y **panel** lateral: requieren la app de escritorio de Claude.
 - **Skill `/agent-director:guardar-progreso`**: guarda el avance en `PLAN.md` y `PROGRESO.md`.
@@ -90,11 +90,11 @@ El registro del auditor se guarda en `%CLAUDE_CONFIG_DIR%\auditoria\registro.jso
 
 ## Nombres con espacio de nombres
 
-Al ser un plugin, los agentes se invocan como `agent-director:Explore`, `agent-director:implementer`, `agent-director:tester` y `agent-director:reviewer`, y la skill como `/agent-director:guardar-progreso`. El auditor y el panel aceptan estos nombres (y los sin prefijo).
+Al ser un plugin, los agentes se invocan como `agent-director:Explore`, `agent-director:implementer`, `agent-director:operator`, `agent-director:tester` y `agent-director:reviewer`, y la skill como `/agent-director:guardar-progreso`. El auditor y el panel aceptan estos nombres (y los sin prefijo).
 
 ## Regla de director automática
 
-Al empezar cada chat (y tras compactar), el hook `director.ps1` (SessionStart) le entrega al modelo principal la regla de director (`director.md` del plugin: delegar en los cuatro agentes, cambios pequeños directo, pedidos cortos). No tienes que copiar nada a tu CLAUDE.md. Para desactivarla, pon la opción `director_auto` en 0 en `/config` ("Regla de director automática") o en `settings.json` bajo `pluginConfigs["agent-director"].options`, o define la variable `DIRECTOR_AUTO=0`. Si quieres más reglas propias, la siguiente sección es una sugerencia opcional.
+Al empezar cada chat (y tras compactar), el hook `director.ps1` (SessionStart) le entrega al modelo principal la regla de director (`director.md` del plugin: delegar en los cinco agentes, cambios pequeños directo, pedidos cortos). No tienes que copiar nada a tu CLAUDE.md. Para desactivarla, pon la opción `director_auto` en 0 en `/config` ("Regla de director automática") o en `settings.json` bajo `pluginConfigs["agent-director"].options`, o define la variable `DIRECTOR_AUTO=0`. Si quieres más reglas propias, la siguiente sección es una sugerencia opcional.
 
 ## Reglas sugeridas para tu CLAUDE.md (opcional)
 
@@ -102,7 +102,7 @@ Solo si quieres ajustarlas o ampliarlas; lo básico del director ya lo pone el p
 
 ```markdown
 # Flujo de trabajo
-- El director (modelo grande) planea, decide y aprueba. Delegar: `agent-director:Explore` lee, `agent-director:implementer` escribe, `agent-director:tester` prueba, `agent-director:reviewer` revisa. Intervenir directo solo en cambios mínimos.
+- El director (modelo grande) planea, decide y aprueba. Delegar: `agent-director:Explore` lee, `agent-director:implementer` escribe, `agent-director:operator` maneja navegador, pantalla y apps, `agent-director:tester` prueba, `agent-director:reviewer` revisa. Intervenir directo solo en cambios mínimos.
 - Lanzar siempre un agente nuevo con un pedido corto (qué archivos, qué cambiar, informe breve); no reanudar uno anterior con SendMessage.
 - Si se cambió código y no se usó `tester` o `reviewer` (los agentes `agent-director:tester` y `agent-director:reviewer`), escribir una línea `Sin tester: <razón>` / `Sin reviewer: <razón>`.
 - Pedir informes cortos a los agentes; no leer código ni salidas largas en el contexto del director.

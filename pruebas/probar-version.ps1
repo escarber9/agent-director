@@ -21,6 +21,14 @@ function Test-VersionValida($archivos, $verActual, $verEtiqueta) {
   if (-not (Test-CambioDelPlugin $archivos)) { return $true }
   return ($verActual -ne $verEtiqueta)
 }
+# Regla pura: la version es la publicada o la que le sigue (x.y.z+1, x.y+1.0 o x+1.0.0), sin saltos.
+function Test-VersionSiguiente($verActual, $verEtiqueta) {
+  $v = [version]$verEtiqueta
+  $validas = @("$v", "$($v.Major).$($v.Minor).$($v.Build + 1)", "$($v.Major).$($v.Minor + 1).0", "$($v.Major + 1).0.0")
+  return ($validas -contains $verActual)
+}
+Comprobar 'siguiente a la publicada: pasa' ((Test-VersionSiguiente '0.3.1' '0.3.0') -and (Test-VersionSiguiente '0.4.0' '0.3.2') -and (Test-VersionSiguiente '1.0.0' '0.3.0'))
+Comprobar 'salto de version: falla' (-not ((Test-VersionSiguiente '0.5.1' '0.3.0') -or (Test-VersionSiguiente '0.3.2' '0.3.0') -or (Test-VersionSiguiente '0.4.1' '0.3.0')))
 Comprobar 'solo README/.github/pruebas: pasa sin subir version' (Test-VersionValida @('plugins/agent-director/README.md', 'plugins/agent-director/README.es.md', '.github/ISSUE_TEMPLATE/bug_report.yml', 'pruebas/x.ps1', 'CLAUDE.md') '0.3.0' '0.3.0')
 Comprobar 'cambio en hooks sin subir version: falla' (-not (Test-VersionValida @('plugins/agent-director/hooks/a.ps1') '0.3.0' '0.3.0'))
 Comprobar 'cambio en agents sin subir version: falla' (-not (Test-VersionValida @('plugins/agent-director/agents/implementer.md') '0.3.0' '0.3.0'))
@@ -44,6 +52,7 @@ try {
 } catch { Write-Verbose "ignorado (best effort): $_" } finally { Pop-Location }
 if ($etiqueta) {
   Comprobar "version subida si el plugin cambio desde $etiqueta" (Test-VersionValida $cambios $ver ($etiqueta -replace '^v', ''))
+  Comprobar "version sin saltos desde $etiqueta" (Test-VersionSiguiente $ver ($etiqueta -replace '^v', ''))
 }
 $mp = $null
 try { $mp = Get-Content (Join-Path $raiz '.claude-plugin\marketplace.json') -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Write-Verbose "ignorado (best effort): $_" }

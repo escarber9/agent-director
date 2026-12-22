@@ -32,7 +32,7 @@ try {
   $r = Ejecutar '' ''
   $j = $null
   try { $j = $r.salida | ConvertFrom-Json } catch { Write-Verbose "ignorado: $_" }
-  Comprobar 'director.md real del plugin menciona los 4 agentes' ($j.hookSpecificOutput.additionalContext -match 'implementer' -and $j.hookSpecificOutput.additionalContext -match 'reviewer' -and $j.hookSpecificOutput.additionalContext -match 'tester' -and $j.hookSpecificOutput.additionalContext -match 'Explore')
+  Comprobar 'director.md real del plugin menciona los 5 agentes' ($j.hookSpecificOutput.additionalContext -match 'implementer' -and $j.hookSpecificOutput.additionalContext -match 'reviewer' -and $j.hookSpecificOutput.additionalContext -match 'tester' -and $j.hookSpecificOutput.additionalContext -match 'Explore' -and $j.hookSpecificOutput.additionalContext -match 'agent-director:operator')
   $lineas = @(Get-Content -LiteralPath (Join-Path $plug 'director.md') -Encoding UTF8).Count
   Comprobar 'director.md tiene 15 lineas o menos' ($lineas -le 15)
 }

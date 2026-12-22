@@ -1,5 +1,5 @@
-﻿# Guardia (PreToolUse): git push siempre pide aprobacion; el lider no usa pantalla/navegador
-# ni escribe mas de 10 lineas de codigo de una vez (eso lo hace implementer).
+﻿# Guardia (PreToolUse): git push siempre pide aprobacion; el lider no usa pantalla/navegador (eso lo hace operator)
+# ni escribe mas de 10 lineas de codigo de una vez (eso lo hace implementer); Edit/Write en archivos temporales no cuenta.
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -10,8 +10,8 @@ $script:Msg = @{
     push = 'Subir a remoto (git push) requiere tu aprobación.'
     pantalla = 'pantalla'
     navegador = 'navegador'
-    deniegaUi = '⛔ Bloqueado: el líder intentó usar {0} ({1}). Se delega a implementer.'
-    deniegaUiRazon = '[HOOK-BLOQUEO] Regla del plugin agent-director: control de pantalla y navegador solo los usa el agente implementer. Delégale la tarea con un informe corto. Para desactivar este bloqueo: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0).'
+    deniegaUi = '⛔ Bloqueado: el líder intentó usar {0} ({1}). Se delega a operator.'
+    deniegaUiRazon = '[HOOK-BLOQUEO] Regla del plugin agent-director: control de pantalla y navegador solo los usa el agente operator. Delégale la tarea con un informe corto. Para desactivar este bloqueo: opción audit_guardia = 0 (o variable AUDIT_GUARDIA=0).'
   }
   en = @{
     deny = '⛔ Blocked: the leader tried to write {0} lines of code in {1}. Delegated to implementer.'
@@ -19,8 +19,8 @@ $script:Msg = @{
     push = 'Pushing to a remote (git push) requires your approval.'
     pantalla = 'screen control'
     navegador = 'the browser'
-    deniegaUi = '⛔ Blocked: the leader tried to use {0} ({1}). Delegated to implementer.'
-    deniegaUiRazon = '[HOOK-BLOQUEO] agent-director plugin rule: screen and browser control are only used by the implementer agent. Delegate the task with a short report. To turn off this block: option audit_guardia = 0 (or variable AUDIT_GUARDIA=0).'
+    deniegaUi = '⛔ Blocked: the leader tried to use {0} ({1}). Delegated to operator.'
+    deniegaUiRazon = '[HOOK-BLOQUEO] agent-director plugin rule: screen and browser control are only used by the operator agent. Delegate the task with a short report. To turn off this block: option audit_guardia = 0 (or variable AUDIT_GUARDIA=0).'
   }
 }
 
@@ -35,12 +35,6 @@ function Write-Deny([int]$n, [string]$nombre, [int]$max) {
   } | ConvertTo-Json -Compress
 }
 
-# push solo si es el subcomando de git (tras opciones globales: -C ruta, -c x=y, --algo)
-function Test-GitPush([string]$cmd) {
-  $rePush = '(?i)(^|[|;&(])\s*git(\.exe)?(\s+((?-i:-C)\s+("[^"]*"|''[^'']*''|\S+)|(?-i:-c)\s+("[^"]*"|''[^'']*''|\S+)|--\S+))*\s+push(\s|$)'
-  return ($cmd -match $rePush)
-}
-
 function Write-AskPush {
   @{ hookSpecificOutput = @{
       hookEventName = 'PreToolUse'
@@ -49,9 +43,51 @@ function Write-AskPush {
   } } | ConvertTo-Json -Compress
 }
 
+# Ruta completa (resuelve '..'; las relativas, contra $cwd); $null si no se puede saber cual es
+function Resolve-RutaSegura([string]$ruta, [string]$cwd) {
+  # comodines y ~ sin expandir: no se sabe a donde apuntan ($, % y ` son caracteres literales en Edit/Write)
+  if (-not $ruta -or $ruta -match '[*?]' -or $ruta.StartsWith('~')) { return $null }
+  try {
+    if ($ruta -notmatch '^([A-Za-z]:[\\/]|\\\\)') {
+      # '\x', '/tmp/x' y 'C:x' dependen de la unidad o carpeta actual del proceso: no se resuelven
+      if (-not $cwd -or [IO.Path]::IsPathRooted($ruta)) { return $null }
+      $ruta = [IO.Path]::Combine($cwd, $ruta)
+    }
+    return [IO.Path]::GetFullPath($ruta)
+  }
+  catch { return $null }
+}
+
+# $true si el archivo o alguna carpeta entre $base (sin incluirla) y el es una union o enlace (puede llevar fuera)
+function Test-HayEnlace([string]$full, [string]$base) {
+  $p = $full.TrimEnd('\')
+  while ($p.Length -gt $base.Length) {
+    try { if ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) { return $true } }
+    catch [System.IO.FileNotFoundException] { Write-Verbose 'aun no existe' }
+    catch [System.IO.DirectoryNotFoundException] { Write-Verbose 'aun no existe' }
+    catch { return $true }
+    $p = [IO.Path]::GetDirectoryName($p)
+  }
+  return $false
+}
+
+# Temporal (Edit/Write ahi no cuenta para el limite de lineas): dentro de TEMP o CLAUDE_CODE_TMPDIR
+function Test-RutaTemporal([string]$ruta, [string]$cwd) {
+  $full = Resolve-RutaSegura $ruta $cwd
+  if (-not $full) { return $false }
+  foreach ($c in @([IO.Path]::GetTempPath(), $env:CLAUDE_CODE_TMPDIR)) {
+    $base = Resolve-RutaSegura $c ''
+    if (-not $base) { continue }
+    $base = $base.TrimEnd('\') + '\'
+    # la raiz de una unidad como carpeta temporal eximiria todo el disco
+    if ($base.Length -gt 3 -and $full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { return -not (Test-HayEnlace $full $base) }
+  }
+  return $false
+}
+
 function Invoke-GuardiaShell($d, [int]$max, [bool]$activa) {
   $cmd = "$($d.tool_input.command)"
-  if (Test-GitPush $cmd) { Write-AskPush; return }
+  if (Test-GitPush $cmd "$($d.tool_name)") { Write-AskPush; return }
   # El lider tampoco escribe codigo grande por shell (Set-Content, >, tee, heredoc...): se miden las lineas escritas
   if ($d.agent_id -or -not $activa) { return }
   $w = Get-EscrituraShell $cmd
@@ -78,6 +114,7 @@ function Invoke-GuardiaEdicion($d, [string]$t, [int]$max) {
   $ti = $d.tool_input
   $fp = "$($ti.file_path)"; if (-not $fp) { $fp = "$($ti.notebook_path)" }
   if (-not ($fp -and (Test-EsCodigo $fp))) { return }
+  if (Test-RutaTemporal $fp "$($d.cwd)") { return }
   $n = Get-LineasEdicion $t $ti
   if ($n -gt $max) { Write-Deny $n ([IO.Path]::GetFileName($fp)) $max }
 }
@@ -115,7 +152,15 @@ try {
   if (-not $raw) { exit 0 }
   $d = $raw | ConvertFrom-Json
   . (Join-Path $PSScriptRoot 'comun.ps1')
+  . (Join-Path $PSScriptRoot 'git-push.ps1')
   Invoke-Guardia $d
   exit 0
 }
-catch { exit 0 }
+catch {
+  # si comun.ps1 o git-push.ps1 no cargan, un git push no pasa sin aviso (JSON literal: no usa nada de esos archivos)
+  $c = "$($d.tool_input.command)"
+  if ("$($d.tool_name)" -in @('Bash', 'PowerShell') -and $c -match '\bgit\b' -and $c -match '\bpush\b') {
+    '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"git push: requiere tu aprobacion / needs your approval"}}'
+  }
+  exit 0
+}

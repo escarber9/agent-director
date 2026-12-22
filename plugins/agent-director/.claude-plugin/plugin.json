@@ -1,7 +1,7 @@
 {
   "name": "agent-director",
-  "version": "0.3.0",
-  "description": "Flujo de trabajo con director que delega en Explore/implementer/tester/reviewer, auditor que exige pasos, guardia de herramientas y panel de auditoría (Windows, PowerShell 5.1).",
+  "version": "0.3.1",
+  "description": "Flujo de trabajo con director que delega en 5 agentes (Explore/implementer/operator/tester/reviewer), auditor que exige pasos, guardia de herramientas y panel de auditoría (Windows, PowerShell 5.1).",
   "homepage": "https://github.com/escarber9/agent-director",
   "repository": "https://github.com/escarber9/agent-director",
   "license": "MIT",
@@ -43,7 +43,14 @@
     "audit_guardia": {
       "type": "number",
       "title": "Guardia del líder (1 = activa, 0 = apagada)",
-      "description": "1 = el líder no usa pantalla/navegador ni escribe más de 10 líneas de código de una vez, y no reanuda subagentes. 0 = apagado (git push sigue pidiendo aprobación). Vacío = 1 (o la variable AUDIT_GUARDIA).",
+      "description": "1 = el líder no usa pantalla/navegador (lo hace operator) ni escribe más de 10 líneas de código de una vez (los archivos temporales escritos con Edit/Write no cuentan; por terminal sí), y no reanuda subagentes. 0 = apagado (git push sigue pidiendo aprobación). Vacío = 1 (o la variable AUDIT_GUARDIA).",
+      "min": 0,
+      "max": 1
+    },
+    "audit_busqueda": {
+      "type": "number",
+      "title": "Protección contra búsquedas pesadas (1 = activa, 0 = apagada)",
+      "description": "1 = bloquea find/grep/rg/ls -R/Get-ChildItem -Recurse sobre la raíz de un disco o carpetas enormes, y el cierre avisa de búsquedas con más de 10 minutos (AUDIT_BUSQUEDA_MIN). 0 = apagado. Vacío = 1 (o la variable AUDIT_BUSQUEDA).",
       "min": 0,
       "max": 1
     },

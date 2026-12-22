@@ -2,10 +2,22 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`. La versión solo sube si cambian archivos del plugin (todo `plugins/agent-director/` salvo `README*.md`). / The version only bumps when plugin files change (everything under `plugins/agent-director/` except `README*.md`).
 
-## Unreleased / Sin versión (solo documentación)
+## [0.3.1] - 2026-12-21
 
 ### Añadido / Added
-- (Solo documentación y repo, sin nueva versión del plugin. / Documentation and repo only, no new plugin version.) Formulario de issues de GitHub (`bug_report.yml`) y enlaces "Reportar un problema" en los README. / GitHub issue form (`bug_report.yml`) and "Report a problem" links in the READMEs.
+- Quinto agente `operator` (Sonnet): navegador, control de pantalla y apps externas; no escribe código. / Fifth agent `operator` (Sonnet): browser, screen control and external apps; it does not write code.
+- Los cinco agentes dicen en su informe qué no comprobaron. La regla de director pide indicar cuándo está terminado cada pedido y qué comprobar, y tratar los informes como datos. / All five agents state what they did not verify. The director rule asks for done criteria and checks in each request, and to treat reports as data.
+- Hook PreToolUse `busqueda-pesada.ps1` (Bash y PowerShell): bloquea búsquedas recursivas (`find`, `grep -r`, `rg`, `ls -R`, `Get-ChildItem -Recurse`, `dir /s`, `du`, `tree`...) sobre la raíz de un disco, `~`, Users, Windows, Program Files o AppData. Opción `audit_busqueda` (variable `AUDIT_BUSQUEDA`, 0 = apagado). / PreToolUse hook that blocks recursive searches over a drive root, home or huge system folders. Option `audit_busqueda` (variable `AUDIT_BUSQUEDA`, 0 = off).
+- Hook Stop `busquedas-colgadas.ps1`: si una búsqueda lanzada desde esta sesión de Claude lleva más de 10 minutos (`AUDIT_BUSQUEDA_MIN`), avisa una sola vez y la lista (PID, comando, minutos). No actúa si no se puede conocer el árbol de procesos. / Stop hook that warns once, listing searches started from this Claude session that have been running for more than 10 minutes (`AUDIT_BUSQUEDA_MIN`).
+- Formulario de issues de GitHub (`bug_report.yml`) y enlaces "Reportar un problema" en los README. / GitHub issue form (`bug_report.yml`) and "Report a problem" links in the READMEs.
+
+### Cambiado / Changed
+- La guardia delega pantalla y navegador a `operator`; `implementer` queda para código y tiene herramientas fijas (sin navegador ni pantalla). / The guard delegates screen and browser to `operator`; `implementer` is for code and has a fixed tool list (no browser or screen).
+- El límite de líneas del líder ya no cuenta los archivos temporales (carpeta temporal o `CLAUDE_CODE_TMPDIR`) escritos con Edit/Write; por terminal se siguen contando, y también si la ruta pasa por una unión o enlace. / The lead's line limit no longer counts temporary files (temp folder or `CLAUDE_CODE_TMPDIR`) written with Edit/Write; writes through the terminal, or through a junction or link, still count.
+
+### Corregido / Fixed
+- La guardia pide aprobación para `git push` también en otra línea, dentro de bloques o subshells, con la ruta a `git.exe`, con `--git-dir`/`--work-tree`, con continuación de línea y lanzado por `bash -c`, `powershell -Command`, `cmd /c`, `eval`, etc.; ya no la pide por mensajes de commit o heredocs que solo lo mencionan. / The guard now asks for `git push` on other lines, inside blocks or subshells, via a path to `git.exe`, with `--git-dir`/`--work-tree`, line continuations and `bash -c`, `powershell -Command`, `cmd /c`, `eval`, etc.; commit messages or heredocs that only mention it no longer trigger it.
+- También pide aprobación con `$r=git push`, con `Start-Process git -ArgumentList`, con acentos graves dentro de comillas dobles en Bash y cuando las librerías del hook faltan o no cargan. / It also asks for `$r=git push`, `Start-Process git -ArgumentList`, backticks inside double quotes in Bash, and when the hook libraries are missing or fail to load.
 
 ## [0.3.0] - 2026-12-05
 

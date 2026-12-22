@@ -41,8 +41,8 @@ $push = @{ tool_name = 'Bash'; tool_input = @{ command = 'git push' } } | Conver
 Set-Idioma 'en' '' ''; $o = Invoke-Hook 'guardia.ps1' $push; Check 'guardia en: git push pide aprobacion en ingles' ($o.Contains('requires your approval'))
 Set-Idioma 'es' '' ''; $o = Invoke-Hook 'guardia.ps1' $push; Check 'guardia es: git push en espanol' ($o.Contains('requiere tu aprobaci'))
 $pant = @{ tool_name = 'mcp__computer-use__screenshot'; tool_input = @{} } | ConvertTo-Json -Compress
-Set-Idioma 'en' '' ''; $o = Invoke-Hook 'guardia.ps1' $pant; Check 'guardia en: pantalla bloqueada en ingles' ($o.Contains('screen control') -and $o.Contains('only used by the implementer'))
-Set-Idioma 'es' '' ''; $o = Invoke-Hook 'guardia.ps1' $pant; Check 'guardia es: pantalla bloqueada en espanol' ($o.Contains('pantalla') -and $o.Contains('solo los usa el agente implementer'))
+Set-Idioma 'en' '' ''; $o = Invoke-Hook 'guardia.ps1' $pant; Check 'guardia en: pantalla bloqueada en ingles' ($o.Contains('screen control') -and $o.Contains('only used by the operator'))
+Set-Idioma 'es' '' ''; $o = Invoke-Hook 'guardia.ps1' $pant; Check 'guardia es: pantalla bloqueada en espanol' ($o.Contains('pantalla') -and $o.Contains('solo los usa el agente operator'))
 
 # alarma-lectura
 $grande = Join-Path $base 'grande.py'; [IO.File]::WriteAllText($grande, ('x' * 30000))
