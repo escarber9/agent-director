@@ -54,6 +54,7 @@ import {
   fijarIdioma,
   resolverIdioma,
   tx,
+  umbralRojo,
 } from './register'
 
 // register() toma el idioma de la PC (en el CI, inglés) y corre en un módulo aparte del que importa la prueba,
@@ -741,4 +742,114 @@ test('idioma en: textos del panel en inglés (y de vuelta a español)', async ()
   }
   expect(armarLineas(BASE, 0)[0]?.texto).toBe('⚪ En espera')
   expect(avisoLineas({ ...BASE, entradas: [{ ts: '', estado: 'terminado', pasos: [{ paso: 'tester', estado: 'falta', motivo: '' }], avisado: false, bloqueos: [] }] })).toEqual(['✗ Falta tester · sin avisar'])
+})
+
+const PANE_TERMINAL = { ...PANE, surface: 'terminal' } as const
+// El kit corre con temporizadores; el tipo no viene declarado.
+declare const setTimeout: (f: (v?: unknown) => void, ms: number) => unknown
+const pausa = () => new Promise(r => setTimeout(r, 50))
+
+test('límite: los pasos de un subagente refrescan limite.json sin renovar la caché ni repetirse en 30 s', async ($, on) => {
+  const escritos: string[] = []
+  let consultas = 0
+  on('fs.write', (_, e: any) => {
+    escritos.push(String(e.path))
+
+    return { value: undefined }
+  })
+  on('session.usage', () => {
+    consultas += 1
+
+    return { value: { context: { tokens: 1000 }, rateLimits: [{ kind: 'five_hour', percentUsed: 90 + consultas }] } } as any
+  })
+  on('turn.step', async function* () {
+    return { answer: '', toolUses: [] } as any
+  })
+  const paso = async () => {
+    for await (const _ of ($ as any).turn.step({ agentId: 'a1', model: 'm', turnIndex: 0, stepIndex: 0, messages: [] })) {
+      // sin fragmentos
+    }
+    await pausa()
+  }
+  await paso()
+  await paso()
+  expect(escritos).toHaveLength(1)
+  expect(escritos[0]).toContain('limite.json')
+  expect(consultas).toBe(1)
+  const ui = await $.ui.mount(PANE_TERMINAL)
+  expect(await ui.find({ type: 'Text', text: /Caché|Cache/ })).toBeFalsy()
+  await ui.unmount()
+})
+
+// Lanza llamadas de herramienta (command 'falla' = isError, 'bloqueada' = deny) y devuelve la fila commit.
+async function filaCommit($: any, on: any, llamadas: Array<Record<string, unknown>>): Promise<string | undefined> {
+  on('tool.call', (_: unknown, e: any) => {
+    if (String(e.command).includes('bloqueada')) return { deny: 'no' }
+
+    return { result: 'r', text: 't', isError: String(e.command).includes('falla') }
+  })
+  for (const [i, l] of llamadas.entries()) {
+    await $.tool.call({ ...l, tool_use_id: `c${i}` })
+    await pausa()
+  }
+  const ui = await $.ui.mount(PANE_TERMINAL)
+  const fila = await ui.find({ type: 'Text', text: /^. commit/ })
+  await ui.unmount()
+
+  return fila?.text
+}
+
+const COMMIT = { tool: 'Bash', command: 'git commit -m x' }
+
+test('commit correcto queda ✓', async ($, on) => {
+  expect(await filaCommit($, on, [COMMIT])).toContain('✓ commit')
+})
+
+test('commit fallido no queda ✓', async ($, on) => {
+  expect(await filaCommit($, on, [{ tool: 'Bash', command: 'git commit -m falla' }])).toBe('○ commit')
+})
+
+test('commit bloqueado no queda ✓', async ($, on) => {
+  expect(await filaCommit($, on, [{ tool: 'PowerShell', command: 'git commit -m bloqueada' }])).toBe('○ commit')
+})
+
+test('una edición posterior invalida el ✓ de commit', async ($, on) => {
+  expect(await filaCommit($, on, [COMMIT, { tool: 'Edit', file_path: 'a.ts' }])).toBe('○ commit')
+})
+
+test('commit: con dato del auditor de ese turno manda el auditor', async () => {
+  const con = (estado: string) => ({ ...BASE, flujo: [{ paso: 'commit', seg: 1 }], entradas: [{ ...ENT, pasos: [pasoR('commit', estado)] }] })
+  expect(filasFlujo(con('falta'))[4]).toMatchObject({ estado: 'falta' })
+  expect(filasFlujo(con('na'))[4]).toMatchObject({ estado: 'na' })
+  expect(filasFlujo(con('ok'))[4]).toMatchObject({ estado: 'ok', seg: 1 })
+  expect(filasFlujo({ ...con('falta'), trabajando: true })[4]).toMatchObject({ estado: 'ok' })
+})
+
+test('turno automático: solo por el inicio del texto, no por citarlo', async () => {
+  expect(esTurnoAutomatico('¿por qué sale "Stop hook feedback"?')).toBe(false)
+  expect(esTurnoAutomatico('el log trae <task-notification> y no sé qué es')).toBe(false)
+  expect(esTurnoAutomatico('<system-reminder>a\nb</system-reminder>\n<system-reminder>c</system-reminder>\n<task-notification>x')).toBe(true)
+  expect(esTurnoAutomatico('<system-reminder>x</system-reminder>\narregla el panel')).toBe(false)
+  expect(esTurnoAutomatico('Stop hook feedback:\nalgo')).toBe(true)
+  expect(esTurnoAutomatico('Auditor: falta tester.')).toBe(true)
+})
+
+test('informe de un agente con prefijo de plugin cierra la actividad por tipo', async () => {
+  const v = marcarAsync(iniciarHerramienta(BASE, { id: 'a', etiqueta: 'tester · probar', inicio: 0, agente: true }), 'a')
+  expect(idAsyncDeInforme(v, undefined, 'agent-director:tester')).toBe('a')
+})
+
+test('agente síncrono cuyo informe cita "Async agent launched" no queda en curso', async () => {
+  const cita = 'El informe dice "Async agent launched" en el log'
+  expect(esLanzamientoAsync({ result: { status: 'completed', content: cita }, text: cita })).toBe(false)
+  expect(esLanzamientoAsync({ text: cita })).toBe(false)
+  expect(esLanzamientoAsync({ result: { status: 'completed' }, text: 'Async agent launched' })).toBe(false)
+})
+
+test('límite de 5 h: el rojo respeta audit_limite_pausa (0 = 90)', async () => {
+  expect(colorLimite(75, 70)).toBe('red')
+  expect(colorAnillo(75, 70)).toBe('#f85149')
+  expect(colorLimite(92, 95)).toBe('yellow')
+  expect([undefined, '0', 'x', '70'].map(r => umbralRojo(r))).toEqual([90, 90, 90, 70])
+  expect(valorAjuste('AUDIT_LIMITE_PAUSA', { audit_limite_pausa: 70 }, undefined)).toBe('70')
 })

@@ -12,11 +12,11 @@ A Claude Code plugin (marketplace included) for a "director" workflow: a capable
 
 - **5 agents with a fixed model**: `agent-director:Explore` (reads) and `agent-director:tester` (runs tests) on Haiku; `agent-director:implementer` (writes code), `agent-director:operator` (browser, screen control and external apps) and `agent-director:reviewer` (reviews) on Sonnet. To change them, edit `model:` in `agents\*.md`.
 - **Director rule** at the start of every chat (`director.md`; option `director_auto`); it includes asking Claude to commit when it finishes a task that changes files, never to push unless asked. The auditor warns if edited files are left uncommitted.
-- **Guard** (`guardia.ps1`; option `audit_guardia`): blocks excessive writes by the lead; screen and browser are delegated to `operator`, and temporary files (temp folder, `CLAUDE_CODE_TMPDIR`) written with Edit/Write, not through the terminal, do not count toward the line limit. **No resume** (`no-reanudar.ps1`): blocks `SendMessage` to agents that already exist. The **large-read block** for the lead (`alarma-lectura.ps1`) does not depend on `audit_guardia`: tune it with `AUDIT_LECTURA_KB`.
+- **Guard** (`guardia.ps1`; option `audit_guardia`): blocks excessive writes by the lead; screen and browser are delegated to `operator`, and temporary files (temp folder, `CLAUDE_CODE_TMPDIR`) written with Edit/Write, not through the terminal, do not count toward the line limit. **No resume** (`no-reanudar.ps1`): blocks `SendMessage` addressed to the identifier of an already launched agent; it does not block messages to other sessions or to agents with their own name. The **large-read block** for the lead (`alarma-lectura.ps1`) does not depend on `audit_guardia`: tune it with `AUDIT_LECTURA_KB`.
 - **`git push` approval** (`guardia.ps1`): always asks for permission before pushing to a remote, agents included, even if the push is on another line, inside a block or launched by `bash -c`, `powershell -Command` or `cmd /c`. It prevents slips; it is not a security barrier (see Limitations).
 - **Heavy-search protection** (`busqueda-pesada.ps1`, `busquedas-colgadas.ps1`; option `audit_busqueda`): blocks recursive searches (`find`, `grep -r`, `rg`, `Get-ChildItem -Recurse`...) over a whole drive, the user folder or system folders, and warns at the end of the turn if a search started from Claude has been running for more than 10 minutes.
 - **Auditor** (`auditoria.ps1`, `Stop` hook): at the end of each turn it checks that the expected steps were done and warns once if any is missing.
-- **5-hour limit pause** (`limite.ps1`) and a side **panel**: both require the Claude desktop app.
+- **5-hour limit pause** (`limite.ps1`) and a side **panel**: both require the Claude desktop app. While the pause lasts, only this is allowed: saving `PLAN.md`, `PROGRESO.md` and `HISTORIAL.md`; `git add`, `git commit`, `git status` and `git diff` (also with `git -C` or after `cd`); `git remote -v`; the `guardar-progreso` skill; an agent delivering its report; asking you; and proposing a scheduled task to resume.
 - **Skill `/agent-director:guardar-progreso`**: saves progress in `PLAN.md` and `PROGRESO.md`.
 
 **Not included** (put it in your own CLAUDE.md if you want it; see "Suggested rules for your CLAUDE.md"): per-project linter and hook setup, backups of heavy files, periodic usage checks and language rules.
@@ -52,7 +52,7 @@ In the desktop app, run the two `claude plugin ...` commands in a terminal and o
 
 ## Language
 
-The plugin is available in Spanish and English (agents, skill, messages, panel and documentation). Pick the language with the `audit_idioma` option (variable `AUDIT_IDIOMA`, values `es`/`en`). If it is not set, it is chosen automatically from the Windows display language.
+Messages, panel, director rule and documentation are available in Spanish and English. The internal instructions of the agents and the skill are in English only (Claude still answers in your language). Option names in `/config` are bilingual. Pick the language with the `audit_idioma` option (variable `AUDIT_IDIOMA`, values `es`/`en`). If it is not set, it is chosen automatically from the Windows display language.
 
 ## AUDIT_* variables
 
@@ -61,12 +61,13 @@ Defined as environment variables (for example in `env` in `settings.json`). Defa
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `AUDIT_LECTURA_KB` | 15 | Size (KB) from which a direct read by the lead is blocked |
-| `AUDIT_LECTURA_LINEAS` | 200 | Lines from which a read is blocked |
-| `AUDIT_MAX_LECTURAS` | 5 | Direct reads allowed per turn |
+| `AUDIT_LECTURA_LINEAS` | 200 | Maximum lines of a partial read (`limit`) that is always allowed; it does not block by line count (the block is by size) |
+| `AUDIT_MAX_LECTURAS` | 5 | Direct reads per turn from which the auditor warns (does not block) |
 | `AUDIT_MAX_LINEAS` | 10 | Maximum lines written by the lead in one write |
-| `AUDIT_MAX_EDIT` | 4 | Direct edits allowed per turn |
-| `AUDIT_MAX_CMD` | 6 | Direct commands allowed per turn |
+| `AUDIT_MAX_EDIT` | 4 | Direct code edits per turn from which the auditor warns (does not block) |
+| `AUDIT_MAX_CMD` | 6 | Direct commands per turn from which the auditor warns (does not block) |
 | `AUDIT_ESPERA_MS` | 3000 | Time (ms) the auditor waits for the transcript to be complete |
+| `AUDIT_SUB_MS` | 5000 | Maximum time (ms) the auditor spends reading the agents' work; if it is cut short, the report says so |
 | `AUDIT_CACHE_MIN` | 60 | Minutes of prompt cache lifetime (panel warning) |
 | `AUDIT_CTX_AVISO` | 80 | Context % for the warning (yellow) |
 | `AUDIT_CTX_CAMBIO` | 90 | Context % for the session switch (red) |
@@ -75,13 +76,13 @@ Defined as environment variables (for example in `env` in `settings.json`). Defa
 | `AUDIT_BUSQUEDA_MIN` | 10 | Minutes from which a search that is still running is reported |
 | `AUDIT_IDIOMA` | auto | Plugin language: `es` or `en` (automatic from the Windows language if not set) |
 
-The three panel ones (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) can be adjusted without environment variables, as plugin options (`userConfig` in `plugin.json`): open them in `/config` (rows "Minutos de vida de la caché", "Aviso de chat largo (%)", "Cambiar de chat (%)") or in `settings.json` under `pluginConfigs["agent-director"].options` with the keys `audit_cache_min`, `audit_ctx_aviso` and `audit_ctx_cambio`. There is also `audit_limite_pausa` ("Pausa por límite de 5 h (%)"), which takes precedence over the `AUDIT_LIMITE_PAUSA` variable. If an option is left empty, the environment variable is used, and if that is missing too, the default. The warning must be lower than the switch; otherwise both defaults (80/90) are used. If the panel does not reflect the change, open a new chat.
+The three panel ones (`AUDIT_CACHE_MIN`, `AUDIT_CTX_AVISO`, `AUDIT_CTX_CAMBIO`) can be adjusted without environment variables, as plugin options (`userConfig` in `plugin.json`): open them in `/config` or in `settings.json` under `pluginConfigs["agent-director"].options`, with the keys `audit_cache_min`, `audit_ctx_aviso` and `audit_ctx_cambio`. There is also `audit_limite_pausa`, which takes precedence over the `AUDIT_LIMITE_PAUSA` variable. If an option is left empty, the environment variable is used, and if that is missing too, the default. The warning must be lower than the switch; otherwise both defaults (80/90) are used. If the panel does not reflect the change, open a new chat.
 
 How to turn the blocks off or tune them:
 
-- `audit_guardia` (plugin option in `/config`, "Guardia del líder"; variable `AUDIT_GUARDIA`): 1 = on (default), 0 = off. When off, the lead can use screen/browser and write code with no line limit, and resuming subagents is allowed; `git push` still asks for approval. To only raise the line limit, use `AUDIT_MAX_LINEAS`.
-- `audit_busqueda` (plugin option in `/config`, "Protección contra búsquedas pesadas"; variable `AUDIT_BUSQUEDA`): 1 = on (default), 0 = off (neither blocks nor warns); to change only the minutes, `AUDIT_BUSQUEDA_MIN`.
-- Large-read block (`alarma-lectura.ps1`): `AUDIT_LECTURA_KB=0` turns it off; `AUDIT_LECTURA_KB` and `AUDIT_LECTURA_LINEAS` tune it.
+- `audit_guardia` (plugin option in `/config`; variable `AUDIT_GUARDIA`): 1 = on (default), 0 = off. When off, the lead can use screen/browser and write code with no line limit, and resuming subagents is allowed; `git push` still asks for approval. To only raise the line limit, use `AUDIT_MAX_LINEAS`.
+- `audit_busqueda` (plugin option in `/config`; variable `AUDIT_BUSQUEDA`): 1 = on (default), 0 = off (neither blocks nor warns); to change only the minutes, `AUDIT_BUSQUEDA_MIN`.
+- Large-read block (`alarma-lectura.ps1`): `AUDIT_LECTURA_KB=0` turns it off; `AUDIT_LECTURA_KB` sets the size, and `AUDIT_LECTURA_LINEAS` the largest partial read always allowed.
 - 5 h limit pause: `audit_limite_pausa` = 0.
 - Each block message says which option controls it.
 
@@ -102,7 +103,7 @@ Being a plugin, the agents are invoked as `agent-director:Explore`, `agent-direc
 
 ## Automatic director rule
 
-At the start of every chat (and after compaction), the `director.ps1` hook (SessionStart) hands the main model the director rule (`director.md` in the plugin: delegate to the five agents, small changes directly, short requests). You do not need to copy anything into your CLAUDE.md. To turn it off, set the `director_auto` option to 0 in `/config` ("Regla de director automática") or in `settings.json` under `pluginConfigs["agent-director"].options`, or define the variable `DIRECTOR_AUTO=0`. If you want more rules of your own, the next section is an optional suggestion.
+At the start of every chat (and after compaction), the `director.ps1` hook (SessionStart) hands the main model the director rule (`director.md` in the plugin: delegate to the five agents, small changes directly, short requests). You do not need to copy anything into your CLAUDE.md. To turn it off, set the `director_auto` option to 0 in `/config` or in `settings.json` under `pluginConfigs["agent-director"].options`, or define the variable `DIRECTOR_AUTO=0`. If you want more rules of your own, the next section is an optional suggestion.
 
 ## Suggested rules for your CLAUDE.md (optional)
 
@@ -132,11 +133,11 @@ claude plugin uninstall agent-director@agent-director
 claude plugin marketplace remove agent-director
 ```
 
-`registro.jsonl`, `lectura-log.txt`, `limite.json` and `bloqueos.txt` stay in `auditoria\` in your config folder; you can delete them by hand.
+`registro.jsonl`, `lectura-log.txt`, `limite.json` and `bloqueos.txt` stay in `auditoria\` in your config folder; you can delete them by hand. Claude Code may also leave a copy of the plugin in `plugins\cache\agent-director` inside the config folder; you can delete it by hand too.
 
 ## Limitations
 
-- The plugin is in Spanish and English (agents, skill, messages, panel and documentation). The language is chosen with the `audit_idioma` option (variable `AUDIT_IDIOMA`, values `es`/`en`); if not set, it is automatic from the Windows language.
+- Messages, panel, director rule and documentation are in Spanish and English; the internal instructions of the agents and the skill are in English only (Claude still answers in your language). Option names in `/config` are bilingual. The language is chosen with the `audit_idioma` option (variable `AUDIT_IDIOMA`, values `es`/`en`); if not set, it is automatic from the Windows language.
 - Windows only (hooks in PowerShell 5.1). Hooks are launched with `-ExecutionPolicy Bypass`, so the PowerShell execution policy does not stop them.
 - The panel and the 5 h limit pause depend on the Claude desktop app's panel/mods, which writes `limite.json`. In the CLI without that, this feature stays inactive (it blocks nothing); the rest of the hooks work the same.
 - The panel uses Claude Code mod APIs that may change between versions.

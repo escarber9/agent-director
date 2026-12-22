@@ -88,6 +88,13 @@ Permite 'find /c /v "" f.txt'
 Permite 'type f.txt | find /i "x"'
 Permite 'find /n "texto" f.txt'
 Permite 'dir /b | find /v "x"'
+# find /c con redireccion en Bash recorre todo C:
+Bloquea 'find /c 2>/dev/null'
+Bloquea 'find /c 2>/dev/null | grep x'
+Bloquea 'find /c 2>&1 | grep x'
+Bloquea 'find /c > lista.txt'
+Permite 'find /c /v "" f.txt 2>nul'
+Permite 'type f.txt | find /i "x" > y.txt'
 # profundidad baja
 Permite 'du -d 1 /'
 Permite 'du -d1 /'
@@ -109,6 +116,22 @@ Permite 'powershell -Command gci D:\c -r'
 Permite 'findstr /s x D:\c\*.txt'
 Permite 'find /mnt/wsl -name x'
 Permite 'grep -r foo /mnt/c/proyecto'
+
+# el valor de una opcion o el patron no es una ruta
+Permite 'grep -r -A 3 "/users/" src'
+Permite 'grep -r -e "/users" src'
+Permite 'grep -rne "/users" src'
+Permite 'grep -r --regexp "/users" src'
+Permite 'rg -g "*.ts" "/c/Users" src'
+Permite 'rg -t py "/Users" src'
+Permite 'rg -A3 "/Users" src'
+Bloquea 'grep -r foo /'
+Bloquea 'grep -r -e foo /'
+Bloquea 'grep -r -A 3 foo /'
+Bloquea 'grep -r -E foo /'
+Bloquea 'grep -r --include "*.py" foo /'
+Bloquea 'rg -t py foo /'
+Bloquea 'rg foo C:\'
 
 # --- Hook completo: JSON de entrada, salida, interruptor y fallos silenciosos ---
 $hook = Join-Path $hooks 'busqueda-pesada.ps1'
@@ -164,6 +187,9 @@ Ok 'stop: Get-ChildItem -Recurse en carpeta normal no' ((Colgadas @($claude, $ps
 Ok 'stop: Get-ChildItem -Recurse en Users si' ((Colgadas @($claude, (P 411 100 'powershell.exe' 'powershell -Command Get-ChildItem C:\Users -Recurse' 60))).Count -eq 1)
 Ok 'stop: Get-ChildItem -Recurse sin comillas en raiz si' ((Colgadas @($claude, (P 412 100 'powershell.exe' 'powershell.exe -Command gci -r C:\' 60))).Count -eq 1)
 
+Ok 'stop: tail -f | grep largo no cuenta' ((Colgadas @($claude, $bash, (P 301 200 'grep.exe' 'grep X' 90), (P 302 200 'grep.exe' '"C:\Program Files\Git\usr\bin\grep.exe" --line-buffered -i X' 90))).Count -eq 0)
+Ok 'stop: grep --recursive y findstr /s cuentan' ((Colgadas @($claude, $bash, (P 303 200 'grep.exe' 'grep --recursive x .' 90), (P 304 200 'findstr.exe' 'findstr /s x *' 90))).Count -eq 2)
+
 # --- Marcas de aviso: una vez por busqueda y sesion ---
 $tmpDir = Join-Path ([IO.Path]::GetTempPath()) ('ad-prueba-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmpDir | Out-Null
@@ -187,6 +213,33 @@ $env:AUDIT_BUSQUEDA = '0'
 $null = ('{}' | powershell -NoProfile -ExecutionPolicy Bypass -File $stop)
 Ok 'stop hook: AUDIT_BUSQUEDA=0 sale 0' ($LASTEXITCODE -eq 0)
 Remove-Item Env:AUDIT_BUSQUEDA
+
+# --- Stop durante la pausa por limite: no bloquea (procesos falsos: Get-CimInstance sustituido) ---
+$dirP = Join-Path ([IO.Path]::GetTempPath()) ('ad-pausa-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $dirP | Out-Null
+$env:AUDIT_LIMITE = Join-Path $dirP 'limite.json'
+$falso = @'
+function Get-CimInstance {
+  $t = (Get-Date).AddMinutes(-60)
+  [pscustomobject]@{ ProcessId = 100001; ParentProcessId = 1; Name = 'claude.exe'; CommandLine = 'claude'; CreationDate = $t.AddMinutes(-60) }
+  [pscustomobject]@{ ProcessId = $PID; ParentProcessId = 100001; Name = 'powershell.exe'; CommandLine = 'hook'; CreationDate = (Get-Date) }
+  [pscustomobject]@{ ProcessId = 100002; ParentProcessId = 100001; Name = 'find.exe'; CommandLine = 'find / -name x'; CreationDate = $t }
+}
+'@
+function CorrerStop($pct) {
+  @{ pct = $pct; ts = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() } | ConvertTo-Json | Set-Content -LiteralPath $env:AUDIT_LIMITE -Encoding UTF8
+  $cod = "$falso`n& '$($stop -replace "'", "''")'; exit `$LASTEXITCODE"
+  $b64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cod))
+  $sesion = [guid]::NewGuid().ToString('N')
+  $null = ("{`"session_id`":`"$sesion`"}" | powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $b64 2>&1)
+  $c = $LASTEXITCODE
+  Remove-Item -LiteralPath (Get-RutaMarca ([IO.Path]::GetTempPath()) $sesion 100002) -ErrorAction SilentlyContinue
+  return $c
+}
+Ok 'stop hook: sin pausa avisa (codigo 2)' ((CorrerStop 10) -eq 2)
+Ok 'stop hook: con pausa por limite no bloquea' ((CorrerStop 99) -eq 0)
+Remove-Item Env:AUDIT_LIMITE
+Remove-Item -LiteralPath $dirP -Recurse -Force
 
 # --- BOM: los .ps1 con caracteres no ASCII llevan BOM UTF-8 (PowerShell 5.1 los lee como ANSI si no) ---
 foreach ($f in (Get-ChildItem -LiteralPath $hooks -Filter '*.ps1')) {

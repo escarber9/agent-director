@@ -11,6 +11,11 @@ $script:RutasPesadas = @(
     '^(([a-z]:)|([\\/][a-z]))?[\\/]+(users|windows|program files( \(x86\))?|programdata)[\\/]*\*?$',
     '^(([a-z]:)|([\\/][a-z]))[\\/]+users[\\/]+[^\\/]+([\\/]+appdata([\\/]+(local|roaming))?)?[\\/]*\*?$'
 )
+# grep y rg: opciones que llevan valor (letras cortas, sensibles a mayusculas, y nombres largos)
+$script:OpcValor = @{
+    grep = @{ cortas = 'efABCmdD'; largas = @('regexp', 'file', 'after-context', 'before-context', 'context', 'max-count', 'include', 'exclude', 'exclude-dir', 'exclude-from', 'label', 'directories', 'devices', 'binary-files') }
+    rg   = @{ cortas = 'efABCgtTmMrjEd'; largas = @('regexp', 'file', 'after-context', 'before-context', 'context', 'max-count', 'glob', 'iglob', 'type', 'type-not', 'type-add', 'replace', 'max-columns', 'threads', 'encoding', 'max-depth', 'max-filesize', 'sort', 'sortr', 'color', 'engine', 'ignore-file', 'pre') }
+}
 $script:CmdsPrefijo = @('sudo', 'time', 'nice', 'nohup', 'command', 'env', 'xargs', 'exec', 'call', 'builtin')
 $script:CmdsShell = @('powershell', 'pwsh', 'cmd', 'bash', 'sh')
 $script:RxGrupoCmd = '^(/[a-zA-Z](:[^/\s]*)?)+$'   # /s  /s/b  /a:h/s  (interruptores de dir, findstr, tree)
@@ -65,9 +70,12 @@ function Get-ComandoSegmento($tokens) {
 
 # find.exe de Windows (find /c /v "" f.txt, ... | find /i "x"): sin opciones con guion y con interruptores /c /i /v /n.
 # Un find de Git Bash lleva al menos una ruta o un guion (find /c -name x, find /c/ ...).
+# Las redirecciones (2>/dev/null, > x.txt) no son argumentos de find.
 function Test-FindWindows($a) {
-    $sw = 0; $otros = 0
+    $sw = 0; $otros = 0; $destino = $false
     foreach ($t in $a) {
+        if ($destino) { $destino = $false; continue }
+        if ($t -match '^\d*[<>]') { $destino = ($t -match '^\d*[<>]+$'); continue }
         if ($t -match '^[-!]') { return $false }
         if ($t -match '^/(c|i|v|n|off|offline)$') { $sw++ }
         if ($t -notmatch '^/[a-z]+$') { $otros++ }
@@ -105,6 +113,37 @@ function Test-FlagRecursivoLista([string]$n, [string]$t, [bool]$esPS) {
     return (($estiloPS -or $n -eq 'dir') -and $t -match '^-r(e(c(u(r(s(e)?)?)?)?)?)?(:\$?true)?$')
 }
 
+# Una opcion de grep/rg: si el siguiente token es su valor y si ella aporta el patron (-e, -f)
+function Get-OpcionPatron([string]$t, $def) {
+    if ($t -match '^--([\w-]+)(=.*)?$') {
+        $largo = $Matches[1]
+        $pegado = [bool]$Matches[2]
+        return @{ salta = (-not $pegado -and $def.largas -ccontains $largo); patron = (@('regexp', 'file') -ccontains $largo) }
+    }
+    for ($i = 1; $i -lt $t.Length; $i++) {
+        if ($def.cortas.IndexOf($t[$i]) -lt 0) { continue }
+        return @{ salta = ($i -eq $t.Length - 1); patron = ('ef'.IndexOf($t[$i]) -ge 0) }
+    }
+    return @{ salta = $false; patron = $false }
+}
+
+# Rutas de grep/rg: los posicionales, sin valores de opciones ni el patron
+function Get-RutasPatron($a, $def) {
+    $pos = @()
+    $dado = ($a -ccontains '--files')
+    $fin = $false
+    for ($i = 0; $i -lt $a.Count; $i++) {
+        $t = [string]$a[$i]
+        if ($fin -or $t -notmatch '^-.') { $pos += $t; continue }
+        if ($t -eq '--') { $fin = $true; continue }
+        $o = Get-OpcionPatron $t $def
+        if ($o.patron) { $dado = $true }
+        if ($o.salta) { $i++ }
+    }
+    if ($dado) { return $pos }
+    return @($pos | Select-Object -Skip 1)
+}
+
 # Rutas candidatas de un comando de busqueda
 function Get-RutasComando([string]$n, $a) {
     if ($n -eq 'find') {
@@ -116,9 +155,10 @@ function Get-RutasComando([string]$n, $a) {
         }
         return $r
     }
+    if ($n -match '^((e|f)?grep|rg)$') { return (Get-RutasPatron $a $script:OpcValor[$(if ($n -eq 'rg') { 'rg' } else { 'grep' })]) }
     $estiloCmd = ($n -match '^(dir|findstr|tree)$')
     $sinFlags = @($a | Where-Object { -not ($_ -match '^-' -or ($estiloCmd -and $_ -match $script:RxGrupoCmd)) })
-    $conPatron = ($n -match '^((e|f)?grep|rg|ag|ack|fd|fdfind|findstr)$') -and -not ($a -contains '--files' -or $a -contains '-e' -or $a -contains '--regexp')
+    $conPatron = ($n -match '^(ag|ack|fd|fdfind|findstr)$') -and -not ($a -contains '--files' -or $a -contains '-e' -or $a -contains '--regexp')
     if ($conPatron -and $sinFlags.Count -gt 0) { return @($sinFlags | Select-Object -Skip 1) }
     return $sinFlags
 }
@@ -235,10 +275,19 @@ function Test-DescendeDe($p, $mapa, [int]$ancestro) {
     return $false
 }
 
-# find/grep/... o un powershell con Get-ChildItem -Recurse sobre una ruta pesada (la misma regla que el bloqueo)
+# grep solo recorre carpetas si es recursivo (tail -f log | grep X puede durar horas sin ser una busqueda)
+function Test-GrepRecursivo([string]$linea) {
+    foreach ($seg in (Get-SegmentosComando $linea)) {
+        foreach ($t in $seg) { if (Test-RecursivoGrep 'grep' $t) { return $true } }
+    }
+    return $false
+}
+
+# find/grep -r/... o un powershell con Get-ChildItem -Recurse sobre una ruta pesada (la misma regla que el bloqueo)
 function Test-EsBusquedaLarga($p) {
     $n = (([string]$p.Name).ToLower() -replace '\.exe$', '')
-    if ($n -match '^(find|grep|egrep|fgrep|rg|findstr|fd|ag)$') { return $true }
+    if ($n -match '^(find|rg|findstr|fd|ag)$') { return $true }
+    if ($n -match '^(e|f)?grep$') { return (Test-GrepRecursivo ([string]$p.CommandLine)) }
     if ($n -match '^(powershell|pwsh)$') { return ($null -ne (Get-BusquedaPesada ([string]$p.CommandLine) $true)) }
     return $false
 }

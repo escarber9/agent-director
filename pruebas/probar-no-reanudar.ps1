@@ -22,4 +22,13 @@ Remove-Item Env:AUDIT_GUARDIA
 $err = ((J 'SendMessage' 'a851f4fcc431fc248') | powershell -NoProfile -ExecutionPolicy Bypass -File $hook 2>&1) -join ''
 $script:tot++; $okM = ($err -match 'audit_guardia' -and $err -match 'AUDIT_GUARDIA' -and $err -notmatch 'CLAUDE\.md'); if ($okM) { $script:n++ }
 "mensaje menciona la opcion: $(if ($okM) { 'OK' } else { 'FALLA' })"
+# stderr en UTF-8: se miran los bytes crudos (o acentuada = C3 B3)
+$psi = New-Object Diagnostics.ProcessStartInfo 'powershell', "-NoProfile -ExecutionPolicy Bypass -File `"$hook`""
+$psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
+$p = [Diagnostics.Process]::Start($psi)
+$p.StandardInput.Write((J 'SendMessage' 'a851f4fcc431fc248')); $p.StandardInput.Close()
+$ms = New-Object IO.MemoryStream; $p.StandardError.BaseStream.CopyTo($ms); $p.WaitForExit()
+$hex = [BitConverter]::ToString($ms.ToArray())
+$script:tot++; $okU = ($hex.Contains('6F-70-63-69-C3-B3-6E') -and -not $hex.StartsWith('EF-BB-BF')); if ($okU) { $script:n++ }
+"stderr en UTF-8: $(if ($okU) { 'OK' } else { 'FALLA' })"
 "RESULTADO: $script:n/$script:tot"

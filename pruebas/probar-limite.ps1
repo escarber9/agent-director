@@ -74,6 +74,47 @@ T 'sin reinicio bloquea sin hora' 'Bash' $ls 'deny'
 T 'JSON malo no bloquea' 'Bash' $ls 'none'
 Remove-Item -LiteralPath $arch
 T 'archivo ausente no bloquea' 'Bash' $ls 'none'
+Set-Limite 95 $nowMs $futuro
+foreach ($t in @('SubagentHandback', 'AskUserQuestion', 'ToolSearch', 'mcp__scheduled-tasks__create_scheduled_task')) { T "permite $t" $t @{ x = 'y' } 'none' }
+foreach ($t in @('Read', 'Write', 'Edit')) { T "permite $t HISTORIAL.md" $t @{ file_path = 'D:\p\HISTORIAL.md' } 'none' }
+foreach ($c in @('git remote -v', 'cd /d/p && git commit -m x', 'cd "D:\mi carpeta" && git add -A && git commit -m x', 'git -C /d/p status',
+    'git -C "D:\mi carpeta" add -A; git -C /d/p commit -m x', 'git -C /d/p diff', 'git status 2>&1', 'cd /d/p && git diff 2>&1',
+    "cd /d/p && git commit -m `"`$(cat <<'EOF'`nmensaje`nEOF`n)`" 2>&1")) { T "permite $c" 'Bash' @{ command = $c } 'none' }
+foreach ($c in @('git -C /d/p push', 'cd /d/p && git push', 'git -c core.pager=x -C /d/p status', 'git -C /d/p -c a=b status', 'git status | cat 2>&1',
+    'git status > x.txt', 'git status > x.txt 2>&1', 'git status 2>&1 > x.txt', 'git remote add o u', 'git remote set-url o u', 'git remote -v add o u',
+    'cd /d/p && rm -rf x', 'cd /d/p; ls', 'cd "$(rm -rf x)" && git status', 'cd /d/p > x && git status', 'cd /d/p & rm x', 'git -C "$(rm x)" status',
+    'git -C /d/p diff --output=x', 'cd /d/p | git status')) { T "bloquea $c" 'Bash' @{ command = $c } 'deny' }
+
+# comillas, subexpresiones, here-strings y --output entre comillas (solo texto: nada se ejecuta)
+$neg = @(
+  @('Bash', 'git status \"; rm x; \"'), @('Bash', "git status # `"`nrm x # `""),
+  @('PowerShell', 'git status (Remove-Item -Recurse x)'), @('PowerShell', 'git add @(rm x)'),
+  @('PowerShell', "git commit -m @'`nit's`n'@; rm x"), @('PowerShell', "git commit -m @'`nit's`n'@`nrm x"),
+  @('Bash', 'git diff "--output=archivo"'), @('Bash', "git diff '--output' archivo"), @('PowerShell', 'git diff "--output=archivo"'),
+  @('Bash', "git commit -F - <<'EOF'`ncuerpo`nEOF`nrm x"), @('Bash', "git commit -F - <<'EOF'; rm x`ncuerpo`nEOF"),
+  @('Bash', "git commit -F - <<EOF`n`$(rm x)`nEOF"), @('Bash', "git commit -m `"`$(cat <<'EOF'`nx`nEOF) `"; rm x`nEOF`n)`""),
+  @('PowerShell', "git status --% `"`nrm x `""), @('PowerShell', "git status $([char]0x2019); $([char]0x2019)$([char]0x2019); rm x"))
+foreach ($c in $neg) { T "niega $($c[0]): $($c[1])" $c[0] @{ command = $c[1] } 'deny' }
+$pos = @(
+  @('Bash', 'git commit -m "arreglo (parte 2) #12"'), @('PowerShell', 'git commit -m "arreglo (parte 2) #12"'),
+  @('Bash', 'git commit -m "di \"hola\"; adios"'), @('Bash', "git commit -F - <<'EOF'`nit's (x); rm y`nEOF"),
+  @('Bash', "git add -A && git commit -F - <<'EOF' 2>&1`ncuerpo`nEOF`n"), @('PowerShell', "git commit -m @'`nmensaje (1); #2`n'@"),
+  @('Bash', "git commit -m `"`$(cat <<'EOF'`nit's `"x`" (y)`nEOF`n)`""), @('Bash', 'git add . && git commit -m "x"'))
+foreach ($c in $pos) { T "deja $($c[0]): $($c[1])" $c[0] @{ command = $c[1] } 'none' }
+# --- lib-limite: Test-PausaActiva ---
+$hooks = Join-Path $plug 'hooks'
+. (Join-Path $hooks 'comun.ps1')
+if (Test-Path (Join-Path $hooks 'lib-limite.ps1')) { . (Join-Path $hooks 'lib-limite.ps1') }
+function P($nombre, [bool]$esperado) {
+  $r = $null; if (Get-Command Test-PausaActiva -ErrorAction SilentlyContinue) { $r = Test-PausaActiva }
+  $script:tot++; $ok = ($r -is [bool] -and $r -eq $esperado); if ($ok) { $script:n++ }
+  "{0}: {1}" -f $nombre, $(if ($ok) { 'OK' } else { 'FALLA' })
+}
+P 'pausa activa al 95%' $true
+$env:AUDIT_LIMITE_PAUSA = '0'; P 'umbral 0 sin pausa' $false; Remove-Item Env:AUDIT_LIMITE_PAUSA
+Set-Limite 50 $nowMs $futuro; P 'al 50% sin pausa' $false
+'{ mal' | Set-Content -LiteralPath $arch; P 'JSON malo sin pausa' $false
+Remove-Item -LiteralPath $arch; P 'sin archivo sin pausa' $false
 Remove-Item Env:AUDIT_LIMITE, Env:AUDIT_CLAUDE_DIR
 Remove-Item -Recurse -Force $tmp
 "RESULTADO: $script:n/$script:tot"

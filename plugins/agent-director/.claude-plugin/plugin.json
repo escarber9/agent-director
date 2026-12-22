@@ -1,7 +1,7 @@
 {
   "name": "agent-director",
   "version": "0.3.1",
-  "description": "Flujo de trabajo con director que delega en 5 agentes (Explore/implementer/operator/tester/reviewer), auditor que exige pasos, guardia de herramientas y panel de auditoría (Windows, PowerShell 5.1).",
+  "description": "Director que delega en 5 agentes, auditor de pasos, guardia (con aprobación de git push), freno a búsquedas pesadas, pausa por límite de 5 h, panel y skill. / Director delegating to 5 agents, step auditor, guard (with git push approval), heavy-search protection, 5-hour limit pause, panel and skill.",
   "homepage": "https://github.com/escarber9/agent-director",
   "repository": "https://github.com/escarber9/agent-director",
   "license": "MIT",
@@ -14,55 +14,55 @@
   "userConfig": {
     "audit_cache_min": {
       "type": "number",
-      "title": "Minutos de vida de la caché",
-      "description": "Duración de la caché de prompts que cuenta el panel. Vacío = 60 (o la variable AUDIT_CACHE_MIN).",
+      "title": "Minutos de caché / Cache minutes",
+      "description": "Vida de la caché de prompts que cuenta el panel. Vacío = 60 (o AUDIT_CACHE_MIN). / Prompt cache lifetime the panel counts. Empty = 60 (or AUDIT_CACHE_MIN).",
       "min": 1,
       "max": 1440
     },
     "audit_ctx_aviso": {
       "type": "number",
-      "title": "Aviso de chat largo (%)",
-      "description": "Porcentaje del límite de compactación desde el que el panel avisa. Vacío = 80 (o AUDIT_CTX_AVISO).",
+      "title": "Aviso de chat largo (%) / Long chat warning (%)",
+      "description": "% del límite de compactación desde el que avisa. Vacío = 80 (o AUDIT_CTX_AVISO). / % of the compaction limit where it warns. Empty = 80 (or AUDIT_CTX_AVISO).",
       "min": 1,
       "max": 100
     },
     "audit_ctx_cambio": {
       "type": "number",
-      "title": "Cambiar de chat (%)",
-      "description": "Porcentaje del límite de compactación desde el que el panel pide cambiar de chat. Vacío = 90 (o AUDIT_CTX_CAMBIO). Debe ser mayor que el aviso; si no, se usan 80/90.",
+      "title": "Cambiar de chat (%) / Switch chat (%)",
+      "description": "% desde el que pide cambiar de chat; mayor que el aviso (si no, 80/90). Vacío = 90 (o AUDIT_CTX_CAMBIO). / % where it asks to switch chats; above the warning (else 80/90). Empty = 90 (or AUDIT_CTX_CAMBIO).",
       "min": 1,
       "max": 100
     },
     "audit_limite_pausa": {
       "type": "number",
-      "title": "Pausa por límite de 5 h (%)",
-      "description": "Con el límite de 5 horas en este % o más, solo se permite guardar el progreso (PLAN.md/PROGRESO.md, git add/commit). 0 = desactivado. Vacío = 90 (o AUDIT_LIMITE_PAUSA).",
+      "title": "Pausa por límite de 5 h (%) / 5-hour limit pause (%)",
+      "description": "Desde este % solo deja guardar el progreso. 0 = desactivado. Vacío = 90 (o AUDIT_LIMITE_PAUSA). / From this % only saving progress is allowed. 0 = off. Empty = 90 (or AUDIT_LIMITE_PAUSA).",
       "min": 0,
       "max": 100
     },
     "audit_guardia": {
       "type": "number",
-      "title": "Guardia del líder (1 = activa, 0 = apagada)",
-      "description": "1 = el líder no usa pantalla/navegador (lo hace operator) ni escribe más de 10 líneas de código de una vez (los archivos temporales escritos con Edit/Write no cuentan; por terminal sí), y no reanuda subagentes. 0 = apagado (git push sigue pidiendo aprobación). Vacío = 1 (o la variable AUDIT_GUARDIA).",
+      "title": "Guardia del líder (1/0) / Leader guard (1/0)",
+      "description": "1 = el líder no usa pantalla/navegador, no escribe más de 10 líneas de código de una vez ni reanuda subagentes. 0 = apagado (git push sigue pidiendo aprobación). Vacío = 1 (o AUDIT_GUARDIA). / 1 = the leader cannot use screen/browser, write more than 10 code lines at once or resume subagents. 0 = off (git push still asks). Empty = 1 (or AUDIT_GUARDIA).",
       "min": 0,
       "max": 1
     },
     "audit_busqueda": {
       "type": "number",
-      "title": "Protección contra búsquedas pesadas (1 = activa, 0 = apagada)",
-      "description": "1 = bloquea find/grep/rg/ls -R/Get-ChildItem -Recurse sobre la raíz de un disco o carpetas enormes, y el cierre avisa de búsquedas con más de 10 minutos (AUDIT_BUSQUEDA_MIN). 0 = apagado. Vacío = 1 (o la variable AUDIT_BUSQUEDA).",
+      "title": "Freno a búsquedas pesadas (1/0) / Heavy-search protection (1/0)",
+      "description": "1 = bloquea búsquedas recursivas en raíces de disco o carpetas enormes y avisa de las de más de 10 min (AUDIT_BUSQUEDA_MIN). 0 = apagado. Vacío = 1 (o AUDIT_BUSQUEDA). / 1 = blocks recursive searches on drive roots or huge folders and reports those over 10 min. 0 = off. Empty = 1 (or AUDIT_BUSQUEDA).",
       "min": 0,
       "max": 1
     },
     "audit_idioma": {
       "type": "string",
-      "title": "Idioma de los mensajes / Message language (es, en)",
-      "description": "es o en: idioma de los avisos, el panel y la regla de director. Vacío = automático según el idioma de Windows (español → es; otro → en). También la variable AUDIT_IDIOMA. / es or en: language of notices, panel and director rule. Empty = automatic from the Windows language (Spanish → es; otherwise → en). Also the AUDIT_IDIOMA variable."
+      "title": "Idioma de los mensajes (es, en) / Message language (es, en)",
+      "description": "Avisos, panel y regla de director. Vacío = según Windows (español → es; otro → en), o AUDIT_IDIOMA. / Notices, panel and director rule. Empty = from Windows (Spanish → es; otherwise → en), or AUDIT_IDIOMA."
     },
     "director_auto": {
       "type": "number",
-      "title": "Regla de director automática (1 = sí, 0 = no)",
-      "description": "Al empezar cada chat, el plugin da al modelo principal la regla de director (delegar en los agentes). 0 = desactivado. Vacío = 1 (o la variable DIRECTOR_AUTO).",
+      "title": "Regla de director automática (1/0) / Automatic director rule (1/0)",
+      "description": "Al empezar cada chat da al modelo principal la regla de delegar en los agentes. 0 = no. Vacío = 1 (o DIRECTOR_AUTO). / At the start of each chat tells the main model to delegate to the agents. 0 = off. Empty = 1 (or DIRECTOR_AUTO).",
       "min": 0,
       "max": 1
     }

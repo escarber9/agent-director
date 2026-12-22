@@ -30,10 +30,12 @@ try {
   [Console]::InputEncoding = [Text.Encoding]::UTF8
   . (Join-Path $PSScriptRoot 'comun.ps1')
   . (Join-Path $PSScriptRoot 'lib-busqueda.ps1')
+  . (Join-Path $PSScriptRoot 'lib-limite.ps1')
   $raw = [Console]::In.ReadToEnd()
   $sesion = ''
   if ($raw) { $sesion = [string]($raw | ConvertFrom-Json).session_id }
   if ((Get-OpcionPlugin 'AUDIT_BUSQUEDA' 1) -eq 0) { exit 0 }
+  if (Test-PausaActiva) { exit 0 }   # en pausa no se pueden detener procesos: se avisara despues
   $minMin = Get-IntEnv 'AUDIT_BUSQUEDA_MIN' 10
   $procs = @(Get-CimInstance Win32_Process -ErrorAction Stop)
   $claude = Get-ClaudeDeProceso $procs $PID   # solo cuentan las busquedas de ESTE Claude; si no se sabe, no se bloquea

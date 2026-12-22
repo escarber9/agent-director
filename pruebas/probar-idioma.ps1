@@ -63,6 +63,7 @@ $env:AUDIT_LIMITE = $lim; $env:AUDIT_CLAUDE_DIR = $base
 $ls = @{ tool_name = 'Bash'; tool_input = @{ command = 'ls' } } | ConvertTo-Json -Compress
 Set-Idioma 'en' '' ''; $o = Invoke-Hook 'limite.ps1' $ls; Check 'limite en: ingles' ($o.Contains('5-hour limit at 95%') -and $o.Contains('It resets at') -and $o.Contains('scheduled task'))
 Set-Idioma 'es' '' ''; $o = Invoke-Hook 'limite.ps1' $ls; Check 'limite es: espanol' ($o.Contains('mite de 5 h al 95%') -and $o.Contains('Se reinicia a las') -and $o.Contains('tarea programada'))
+Remove-Item -LiteralPath $lim   # sin pausa para las pruebas del auditor
 
 # director: archivo segun idioma y respaldo si falta uno
 $dir = Join-Path $hooks 'director.ps1'

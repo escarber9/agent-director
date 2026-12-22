@@ -16,6 +16,7 @@ try {
   if ($opt -notmatch '^\d+$') { $opt = [Environment]::GetEnvironmentVariable('AUDIT_GUARDIA') }
   if ($opt -match '^\d+$' -and [int]$opt -eq 0) { exit 0 }
   if ("$($d.tool_input.to)" -match '^a[0-9a-f]{16}$') {
+    [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
     [Console]::Error.WriteLine((Get-Texto $script:Msg 'bloqueo'))
     exit 2
   }

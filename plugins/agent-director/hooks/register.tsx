@@ -160,6 +160,9 @@ const LIMITE_ARCHIVO = rutaLimite(
   LIMITE_RESPALDO,
 )
 const REFRESCO_LIMITE_MS = 5 * 60 * 1000
+// Con pasos de subagentes, el uso se consulta como mucho una vez en este tiempo.
+const REFRESCO_SUBAGENTE_MS = 30 * 1000
+const PAUSA_DEFECTO = 90
 const MAX_LECTURA = 1024 * 1024
 const MAX_HECHOS = 8
 const MAX_ACTIVIDAD = 3
@@ -247,7 +250,7 @@ export function mmss(ms: number): string {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
 }
 
-// Mensajes que no escribe el usuario (misma lista que auditoria.ps1).
+// Mensajes que no escribe el usuario (lista de auditoria.ps1, más [SYSTEM NOTIFICATION).
 const MARCAS_AUTOMATICAS = [
   'Another Claude session sent a message',
   '<task-notification',
@@ -256,12 +259,14 @@ const MARCAS_AUTOMATICAS = [
   '<ci-monitor-event',
   '[SYSTEM NOTIFICATION',
   'Stop hook feedback',
+  'Auditor:',
 ]
 
 export function esTurnoAutomatico(text: string): boolean {
-  const t = (text ?? '').trim()
+  // Cuenta el inicio del texto (sin los system-reminder): citar una marca no lo vuelve automático.
+  const t = (text ?? '').replace(/^\s*(<system-reminder>[\s\S]*?<\/system-reminder>\s*)+/, '').trim()
 
-  return t === '' || MARCAS_AUTOMATICAS.some(m => t.includes(m))
+  return t === '' || MARCAS_AUTOMATICAS.some(m => t.startsWith(m))
 }
 
 export function iniciarTurno(v: Vista, ms: number, automatico = false): Vista {
@@ -413,6 +418,7 @@ const CLAVES_AJUSTE: Record<string, string> = {
   AUDIT_CTX_AVISO: 'audit_ctx_aviso',
   AUDIT_CTX_CAMBIO: 'audit_ctx_cambio',
   AUDIT_IDIOMA: 'audit_idioma',
+  AUDIT_LIMITE_PAUSA: 'audit_limite_pausa',
 }
 
 // Lógica pura: valor de un ajuste como texto. Primero el userConfig (`options` de register);
@@ -494,14 +500,11 @@ export function lineaResumen(v: Vista, ms: number): string {
 export function esLanzamientoAsync(r: unknown): boolean {
   if (r === null || typeof r !== 'object') return false
   const o = r as { text?: unknown; result?: unknown }
-  let crudo = ''
-  try {
-    crudo = `${texto(o.text)} ${JSON.stringify(o.result ?? '')}`
-  } catch {
-    crudo = texto(o.text)
-  }
+  // El campo de estado manda; sin él, solo vale el inicio del texto (un informe puede citar la frase).
+  const estado = (o.result as { status?: unknown } | null | undefined)?.status
+  if (typeof estado === 'string') return estado === 'async_launched'
 
-  return /Async agent launched|async_launched/i.test(crudo)
+  return /^\s*(Async agent launched|async_launched)/i.test(texto(o.text) || texto(o.result))
 }
 
 export function marcarAsync(v: Vista, id: string): Vista {
@@ -513,7 +516,7 @@ export function idAsyncDeInforme(v: Vista, idHerramienta: string | undefined, ti
   const asyncs = v.activos.filter(a => a.asincrono)
   const directo = asyncs.find(a => a.id === idHerramienta)
   if (directo) return directo.id
-  const t = tipo.toLowerCase()
+  const t = tipoAgente(tipo).toLowerCase()
 
   return asyncs.find(a => a.etiqueta.toLowerCase().startsWith(`${t} ·`))?.id
 }
@@ -522,9 +525,11 @@ export function iniciarHerramienta(v: Vista, a: Activo): Vista {
   return { ...v, activos: [...v.activos.filter(x => x.id !== a.id), a].slice(-20) }
 }
 
-export function terminarHerramienta(v: Vista, id: string, ms: number): Vista {
-  const a = v.activos.find(x => x.id === id)
-  if (!a) return v
+export function terminarHerramienta(v: Vista, id: string, ms: number, fallo = false): Vista {
+  const activo = v.activos.find(x => x.id === id)
+  if (!activo) return v
+  // Un commit fallido o bloqueado no cuenta como paso hecho.
+  const a = fallo && activo.paso === 'commit' ? { ...activo, paso: undefined } : activo
   const hecho: Hecho = { etiqueta: a.etiqueta, seg: seg(ms - a.inicio), agente: a.agente, sub: a.sub }
   const base = marcarPaso(v, a.paso, hecho.seg)
   const fuera = !v.trabajando && a.asincrono === true
@@ -549,6 +554,27 @@ export function marcarPaso(v: Vista, paso: string | undefined, segs: number): Vi
   if (!paso) return v
 
   return { ...v, flujo: [...v.flujo.filter(f => f.paso !== paso), { paso, seg: segs }] }
+}
+
+// Una edición posterior deja sin valor el commit ya marcado.
+export function quitarPaso(v: Vista, paso: string): Vista {
+  return { ...v, flujo: v.flujo.filter(f => f.paso !== paso) }
+}
+
+const EDICIONES = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+
+// ¿El resultado de next(e) dice que la llamada falló o que un hook la bloqueó?
+export function llamadaFallida(r: unknown): boolean {
+  const o = r as { isError?: unknown; deny?: unknown } | null | undefined
+
+  return o?.isError === true || o?.deny !== undefined
+}
+
+// Fin de una llamada: cierra la actividad y, si editó archivos, invalida el commit.
+export function cerrarLlamada(v: Vista, id: string, nombre: string, fallo: boolean, ms: number): Vista {
+  const fin = terminarHerramienta(v, id, ms, fallo)
+
+  return !fallo && EDICIONES.has(nombre) ? quitarPaso(fin, 'commit') : fin
 }
 
 // Quita lo que lleva más de la caducidad en curso (por si un fin de herramienta se perdió).
@@ -634,7 +660,7 @@ function etiquetaGenerica(nombre: string, e: Record<string, unknown>): string {
   return d ? `${corto} ${d.split('\n')[0] ?? ''}` : corto
 }
 
-// Lógica pura: evento tool.call -> etiqueta de una línea, máx. 35 caracteres.
+// Lógica pura: evento tool.call -> etiqueta de una línea, máx. 26 caracteres (MAX_ETIQUETA).
 export function etiquetaHerramienta(e: Record<string, unknown>): string {
   const nombre = texto(e.tool)
   let t: string
@@ -864,6 +890,16 @@ async function cambiar($: any, f: (v: Vista) => Vista): Promise<void> {
 
 const esDeSubagente = (e: unknown): boolean => !!(e as { agentId?: string }).agentId
 
+let ultimoUsoSubagente = 0
+
+// Mantiene vigente limite.json con un subagente largo (limite.ps1 lo ignora si es viejo); no renueva la caché.
+function refrescarPorSubagente($: any): void {
+  const ms = Date.now()
+  if (ms - ultimoUsoSubagente < REFRESCO_SUBAGENTE_MS) return
+  ultimoUsoSubagente = ms
+  void actualizarUso($)
+}
+
 export const register: Register = (on, options) => {
   opcionesPlugin = options
   fijarIdioma(resolverIdioma(ajuste('AUDIT_IDIOMA'), idiomaLocal()))
@@ -922,6 +958,8 @@ export const register: Register = (on, options) => {
     if (!esDeSubagente(e)) {
       void renovar($)
       void actualizarUso($)
+    } else {
+      refrescarPorSubagente($)
     }
 
     return r
@@ -943,14 +981,16 @@ export const register: Register = (on, options) => {
     }
     void cambiar($, v => iniciarHerramienta(v, act))
     let asincrono = false
+    let fallo = true
     try {
       const r = await next(e)
+      fallo = llamadaFallida(r)
       asincrono = act.agente === true && esLanzamientoAsync(r)
       if (asincrono) void cambiar($, v => marcarAsync(v, id))
 
       return r
     } finally {
-      if (!asincrono) void cambiar($, v => terminarHerramienta(v, id, Date.now()))
+      if (!asincrono) void cambiar($, v => cerrarLlamada(v, id, texto(datos.tool), fallo, Date.now()))
     }
   })
 
@@ -1174,9 +1214,14 @@ const AZUL = '#58a6ff'
 const RADIO = 34
 const CIRC = 2 * Math.PI * RADIO
 
+// % desde el que el límite de 5 h va en rojo: el umbral de pausa (0 o inválido = 90).
+export function umbralRojo(raw: string | undefined = ajuste('AUDIT_LIMITE_PAUSA')): number {
+  return entero(raw, /^\d{1,3}$/, 1, 100) ?? PAUSA_DEFECTO
+}
+
 // Color del arco del anillo según el % del límite de 5 h.
-export function colorAnillo(pct: number): string {
-  if (pct >= 90) return ROJO
+export function colorAnillo(pct: number, rojo: number = umbralRojo()): string {
+  if (pct >= rojo) return ROJO
   if (pct >= 80) return AMARILLO
 
   return VERDE
@@ -1267,9 +1312,9 @@ export function lineasEstado(v: Vista, ms: number): Linea[] {
   ]
 }
 
-// Umbrales del texto: normal <80, amarillo 80–90, rojo ≥90.
-export function colorLimite(pct: number): string | undefined {
-  if (pct >= 90) return 'red'
+// Umbrales del texto: rojo desde el umbral de pausa (90 por defecto), amarillo desde 80, si no normal.
+export function colorLimite(pct: number, rojo: number = umbralRojo()): string | undefined {
+  if (pct >= rojo) return 'red'
   if (pct >= 80) return 'yellow'
 
   return undefined
@@ -1367,13 +1412,13 @@ function filaDe(v: Vista, paso: string, ult: Entrada | undefined): Fila {
   if (v.activos.some(a => a.paso === paso)) return { paso, estado: 'curso' }
   const seg = v.flujo.find(f => f.paso === paso)?.seg
   const r = ult?.pasos.find(x => x.paso === paso)
-  // Un paso que el panel vio terminar manda sobre un "falta"/pendiente del auditor.
-  if (r && !(seg !== undefined && (r.estado === 'falta' || r.estado === 'pendiente' || r.estado === 'na'))) return filaDeRegistro(paso, r, seg)
+  // Un paso que el panel vio terminar manda sobre un "falta"/pendiente del auditor; en commit manda el auditor.
+  if (r && !(paso !== 'commit' && seg !== undefined && (r.estado === 'falta' || r.estado === 'pendiente' || r.estado === 'na'))) return filaDeRegistro(paso, r, seg)
 
   return seg !== undefined ? { paso, estado: 'ok', seg } : { paso, estado: 'pendiente' }
 }
 
-// Siempre las 6 filas. En turno: estado en vivo; terminado: lo que dice el auditor.
+// Siempre las 5 filas. En turno: estado en vivo; terminado: lo que dice el auditor.
 export function filasFlujo(v: Vista): Fila[] {
   const ult = v.trabajando ? undefined : entradaDelTurno(v)
 

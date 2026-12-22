@@ -16,9 +16,18 @@ function UR($txt) { J @{ type='user'; isSidechain=$false; message=@{ role='user'
 function A($name, $inp) { J @{ type='assistant'; isSidechain=$false; message=@{ role='assistant'; content=@(@{ type='tool_use'; id='t'; name=$name; input=$inp }) } } }
 function Ag($s) { A 'Agent' @{ subagent_type=$s; prompt='x' } }
 
-function Run($lineas, $cwd, $extra) {
+$env:AUDIT_LIMITE = Join-Path $base 'limite.json'   # aislado del limite real
+function Run($lineas, $cwd, $extra, $subs) {
     $p = Join-Path $base ([guid]::NewGuid().ToString('N') + '.jsonl')
     [IO.File]::WriteAllLines($p, [string[]]$lineas)
+    if ($subs) {
+        $sd = Join-Path ($p -replace '\.jsonl$', '') 'subagents'
+        New-Item -ItemType Directory $sd -Force | Out-Null
+        foreach ($k in $subs.Keys) {
+            [IO.File]::WriteAllText((Join-Path $sd "agent-$k.meta.json"), (J @{ agentType='x'; toolUseId=$k }))
+            [IO.File]::WriteAllLines((Join-Path $sd "agent-$k.jsonl"), [string[]]@($subs[$k]))
+        }
+    }
     $o = @{ transcript_path=$p; cwd=$cwd; stop_hook_active=$false; session_id=[guid]::NewGuid().ToString('N') }
     if ($extra) { foreach ($k in $extra.Keys) { $o[$k] = $extra[$k] } }
     $out = (J $o) | powershell -NoProfile -ExecutionPolicy Bypass -File $hook
@@ -268,6 +277,10 @@ $r = Run @((U 'x' $hace1h), (Ag 'implementer'), (A 'Edit' @{ file_path='previo.p
 Check 'n4 editar .py sucio: falta tester, reviewer, commit' ($r.out -match 'falta tester, reviewer, commit')
 $r = Run @((U 'x' $hace1h), (Ag 'implementer'), (A 'Edit' @{ file_path='previo.py' }), (AT 'Listo, ¿quieres que lo commitee?')) $du
 Check 'n5 termina en ? no bloquea' (($r.out -notmatch '"decision"') -and ($r.out -match 'sin commit'))
+Set-Content $env:AUDIT_LIMITE (J @{ pct=95; ts=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() })
+$r = Run @((U 'x' $hace1h), (Ag 'implementer'), (A 'Edit' @{ file_path='previo.py' })) $du
+Check 'n5b en pausa por limite informa sin bloquear' (($r.out -notmatch '"decision"') -and ($r.out -match 'sin commit'))
+Remove-Item $env:AUDIT_LIMITE
 $sid = 'sesion-unica'; $tsT = (Get-Date).ToUniversalTime().AddMinutes(-5).ToString('o')
 $tr = @((U 'x' $tsT), (Ag 'implementer'), (A 'Edit' @{ file_path='previo.py' }))
 $r1 = Run $tr $du @{ session_id=$sid }
@@ -353,6 +366,128 @@ $r = Run @((U 'haz algo'), (Ag 'agent-director:implementer'), (Ag 'agent-directo
 Check 'ns1 plugin tester/reviewer dados por hechos' (($r.out -match 'implementer usado') -and ($r.out -match 'tester usado') -and ($r.out -match 'reviewer usado') -and ($r.out -notmatch 'NO usado'))
 $r = Run @((U 'x'), (Ag 'agent-director:Explore'), (Ag 'agent-director:implementer'), (A 'Read' @{}), (A 'Read' @{}), (A 'Grep' @{}), (A 'Read' @{}), (A 'Glob' @{}), (A 'Read' @{})) $limpio
 Check 'ns2 plugin Explore evita aviso de lecturas' (($r.out -notmatch 'leyó/buscó') -and ($r.out -match 'Explore usado'))
+
+# --- ediciones de subagentes, rutas de shell, sin git, rutina, mensaje enorme, async, razones, operator, commit ---
+function SA($name, $inp, $cwdS) { J @{ type='assistant'; isSidechain=$true; cwd=$cwdS; message=@{ role='assistant'; content=@(@{ type='tool_use'; id=[guid]::NewGuid().ToString('N'); name=$name; input=$inp }) } } }
+function Impl($id, $tipo) { AI $id 'Agent' @{ subagent_type=$tipo; description='d'; prompt='x' } }
+$ds = NuevoRepo 'sub'; Set-Content (Join-Path $ds 'x.py') 'print(1)'; Set-Content (Join-Path $ds 'doc.md') 'x'
+$px = Join-Path $ds 'x.py'
+$t1 = @((U 'x' $hace1h), (Impl 'toolu_s1' 'agent-director:implementer'), (URI 'toolu_s1' 'listo'))
+$r = Run $t1 $ds $null @{ toolu_s1 = @((SA 'Write' @{ file_path=$px } $ds)) }
+Check 'su1 Write del implementer pide tester/reviewer/commit' ($r.out -match 'falta tester, reviewer, commit')
+$r = Run @((U 'x' $hace1h), (Impl 'toolu_s1' 'implementer'), (URI 'toolu_s1' 'listo')) $ds $null @{ toolu_s1 = @((SA 'Bash' @{ command='echo a > x.py' } $ds)) }
+Check 'su2 escritura por shell del subagente cuenta' ($r.out -match 'falta tester, reviewer, commit')
+$r = Run $t1 $ds $null @{ toolu_s1 = @((SA 'Edit' @{ file_path=(Join-Path $ds 'doc.md') } $ds)) }
+Check 'su3 implementer solo .md no pide tester/reviewer' (($r.out -notmatch 'NO usado') -and ($r.out -match 'falta commit\.'))
+$r = Run $t1 $ds $null @{ toolu_otro = @((SA 'Write' @{ file_path=$px } $ds)) }
+Check 'su4 sin transcript del subagente no inventa ni bloquea' (($r.out -match 'implementer usado') -and ($r.out -notmatch '"decision"') -and ($r.out -notmatch 'NO usado'))
+$asy = @((U 'x' $hace1h), (Impl 'toolu_s2' 'implementer'), (URI 'toolu_s2' 'Async agent launched successfully. agentId: a2'))
+$sub2 = @{ toolu_s2 = @((SA 'Write' @{ file_path=$px } $ds)) }
+$env:AUDIT_REGISTRO = Join-Path $base 'regsub\registro.jsonl'
+$r = Run $asy $ds $null $sub2
+$ult = ([IO.File]::ReadAllLines($env:AUDIT_REGISTRO) | Select-Object -Last 1) | ConvertFrom-Json
+Check 'su5 agente en curso no cuenta' ((@($ult.archivos).Count -eq 0) -and ($r.out -notmatch '"decision"'))
+$env:AUDIT_REGISTRO = Join-Path $base 'reg-general.jsonl'
+$r = Run ($asy + (NT 'toolu_s2' 'completed')) $ds $null $sub2
+Check 'su6 agente async terminado si cuenta' ($r.out -match 'falta tester, reviewer, commit')
+$r = Run @((U 'x' $hace1h), (NT 'toolu_s2' 'completed'), (AT 'ok')) $ds $null $sub2
+Check 'su7 lanzado antes y terminado en el turno cuenta' ($r.out -match 'falta tester, reviewer, commit')
+# rutas de shell fuera del repo
+foreach ($c in 'echo x > /tmp/a.py', 'echo x > ~/a.py', 'echo x > "%TEMP%\a.py"', 'echo x > $HOME/a.py', 'echo x > "$env:TEMP\a.py"') {
+    $r = Run @((U 'x' $hace1h), (A 'Bash' @{ command=$c })) $ds
+    Check "rt1 $c no cuenta como codigo del repo" (($r.out -match 'Sin cambios pendientes') -and ($r.out -notmatch 'NO usado') -and ($r.out -notmatch 'falta tester'))
+}
+$unix = '/' + $px.Substring(0, 1).ToLower() + ($px.Substring(2) -replace '\\', '/')
+$r = Run @((U 'x' $hace1h), (A 'Bash' @{ command="echo x > '$unix'" })) $ds
+Check 'rt2 /d/... dentro del repo si cuenta' ($r.out -match 'falta tester, reviewer, commit')
+# carpeta sin git
+$ng = Join-Path $base 'singit'; New-Item -ItemType Directory $ng | Out-Null; Set-Content (Join-Path $ng 'x.py') 'print(1)'
+$r = Run @((U 'x' $hace1h), (Ag 'implementer'), (A 'Write' @{ file_path='x.py' })) $ng
+Check 'ng1 sin git con codigo pide tester/reviewer' (($r.out -match 'falta tester, reviewer\.') -and ($r.out -match 'Sin git'))
+$r = Run @((U 'x' $hace1h), (Ag 'implementer'), (A 'Write' @{ file_path=$fuera })) $ng
+Check 'ng2 sin git, archivo fuera de la carpeta no cuenta' ($r.out -notmatch '"decision"')
+# comando de rutina con escritura
+$r = Run @((U 'x' $hace1h), (A 'PowerShell' @{ command="git status; Set-Content x.py 'a'" })) $ds
+Check 'ru1 git ...; Set-Content cuenta' ($r.out -match 'falta tester, reviewer, commit')
+$r = Run @((U 'x' $hace1h), (A 'PowerShell' @{ command="powershell -File auditoria.ps1; Set-Content x.py 'a'" })) $ds
+Check 'ru2 mencionar auditoria.ps1 no oculta escrituras' ($r.out -match 'falta tester, reviewer, commit')
+# mensaje del usuario de mas de 2 MB (captura pegada)
+$img = J @{ type='user'; isSidechain=$false; timestamp=$hace1h; message=@{ role='user'; content=@(@{ type='image'; source=@{ type='base64'; media_type='image/png'; data=('A' * 2500000) } }, @{ type='text'; text='mira' }) } }
+$r = Run @((U 'viejo'), (Ag 'Explore'), $img, (Ag 'implementer')) $limpio
+Check 'mb1 mensaje de mas de 2 MB inicia el turno' (($r.out -match 'implementer usado') -and ($r.out -notmatch 'Explore'))
+$r = Run @((U 'x' $hace1h), (Impl 'toolu_s3' 'implementer'), (URI 'toolu_s3' 'Informe: el texto "Async agent launched" aparece citado')) $limpio
+Check 'as1 cita de Async agent launched no es en curso' ($r.out -notmatch 'En curso')
+# formas de la razon
+$tbt = @((U 'x' $hace1h), (Ag 'implementer'), $WX)
+$q = [string][char]96
+foreach ($c in @(@('**Sin tester**: a1', '**Sin reviewer**: a2'), @("${q}Sin tester: a1$q", "- ${q}Sin reviewer: a2$q"), @('**Without tester**: a1', "${q}Without reviewer: a2$q"))) {
+    $r = Run ($tbt + (AT "Listo.`n$($c[0])`n$($c[1])")) $ds
+    Check "rz1 $($c[0])" (($r.out -match 'director: a1') -and ($r.out -match 'director: a2') -and ($r.out -notmatch 'director: a[12][\*\u0060]'))
+}
+$r = Run @((U 'x' $hace1h), (Ag 'agent-director:operator'), (Ag 'implementer')) $limpio
+Check 'op1 operator usado sale en el informe' ($r.out -match 'operator usado')
+$r = Run @((U 'x' $hace1h), (Ag 'implementer'), (A 'Bash' @{ command='git -C "D:\R&D" commit -qm y' })) $limpio
+Check 'gc1 git -C con & cuenta como commit' ($r.out -match 'commit hecho')
+$r = Run @((U 'x' $hace1h), (Ag 'implementer'), (A 'Bash' @{ command='git log --grep commit' })) $limpio
+Check 'gc2 git log --grep commit no es commit' ($r.out -notmatch 'commit hecho')
+
+# --- codigo inexistente: solo cuenta lo que existe, git da pendiente o se commiteo en el turno ---
+$dx = NuevoRepo 'inex'
+foreach ($c in @(@('Write rechazado o temporal borrado', (A 'Write' @{ file_path='tmp_borrado.py' })), @('cd a otra carpeta', (A 'Bash' @{ command='cd D:\otro && echo a > t.py' })))) {
+    $r = Run @((U 'x' $hace1h), (Ag 'implementer'), $c[1]) $dx
+    Check "cx1 $($c[0]) no pide tester/reviewer" (($r.out -match 'implementer usado') -and ($r.out -notmatch 'NO usado') -and ($r.out -notmatch 'falta tester'))
+}
+$r = Run @((U 'x' $hace1h), (Ag 'implementer'), (A 'Write' @{ file_path='no.py' })) $ng
+Check 'cx2 sin git, archivo inexistente no cuenta' (($r.out -match 'implementer usado') -and ($r.out -notmatch 'NO usado'))
+$db = NuevoRepo 'borrado'; Set-Content (Join-Path $db 'v.py') 'x'; git -C $db add -A; git -C $db -c user.name=t -c user.email=t@t commit -q -m v
+Remove-Item (Join-Path $db 'v.py')
+$rm = @((U 'x' $hace1h), (Ag 'implementer'), (A 'Edit' @{ file_path='v.py' }))
+$r = Run $rm $db
+Check 'cx3 borrado pendiente en git si cuenta' ($r.out -match 'falta tester, reviewer, commit')
+git -C $db add -A; git -C $db -c user.name=t -c user.email=t@t commit -q -m borra
+$r = Run $rm $db
+Check 'cx4 borrado commiteado en el turno si cuenta' ($r.out -match 'falta tester, reviewer\.')
+# --- destinos fuera del repo no son ediciones de codigo ---
+foreach ($c in 'echo x > /tmp/a.py', 'echo x > ~/a.py', 'echo x > "$env:TEMP\a.py"') {
+    $l4 = @((U 'x' $hace1h)); 1..4 | ForEach-Object { $l4 += (A 'Bash' @{ command=$c }) }
+    $r = Run $l4 $dx
+    Check "ne1 4 x $c no pide implementer" (($r.out -match 'Sin cambios pendientes') -and ($r.out -notmatch 'falta implementer') -and ($r.out -notmatch 'líder hizo'))
+}
+# --- git commit entre comillas no es un commit ---
+foreach ($c in 'echo "git commit"', "Select-String 'git commit' notas.txt") {
+    $r = Run @((U 'x' $hace1h), (Ag 'implementer'), (A 'Bash' @{ command=$c })) $limpio
+    Check "gc3 $c no es commit" (($r.out -match 'Sin cambios pendientes') -and ($r.out -notmatch 'commit hecho'))
+}
+foreach ($c in "# it's listo`ngit commit -qm y", "cat <<'EOF' > n.txt`nit's`nEOF`ngit commit -qm y") {
+    $r = Run @((U 'x' $hace1h), (Ag 'implementer'), (A 'Bash' @{ command=$c })) $limpio
+    Check "gc4 apostrofo antes no oculta el commit: $($c.Substring(0, 6))" ($r.out -match 'commit hecho')
+}
+# --- subagente reanudado: lo anterior al turno no cuenta ---
+$hace3h = (Get-Date).ToUniversalTime().AddHours(-3).ToString('o')
+$hace2h = (Get-Date).ToUniversalTime().AddHours(-2).ToString('o')
+$ahora = (Get-Date).ToUniversalTime().ToString('o')
+function SU($txt, $ts, $meta) { J @{ type='user'; isSidechain=$true; isMeta=[bool]$meta; timestamp=$ts; message=@{ role='user'; content=$txt } } }
+function ST($file, $ts) { J @{ type='assistant'; isSidechain=$true; cwd=$ds; timestamp=$ts; message=@{ role='assistant'; content=@(@{ type='tool_use'; id='s'; name='Write'; input=@{ file_path=$file } }) } } }
+$fin = @((U 'x' $hace1h), (NT 'toolu_s4' 'completed'), (AT 'ok'))
+$viejas = @((SU 'encargo' $hace3h), (ST $px $hace2h), (SU 'The coordinator sent a message while you were working: otra' $ahora $true))
+$r = Run $fin $ds $null @{ toolu_s4 = ($viejas + (ST (Join-Path $ds 'doc.md') $ahora)) }
+Check 're1 reanudado: ediciones viejas no cuentan' (($r.out -match 'falta commit\.') -and ($r.out -notmatch 'NO usado'))
+$r = Run $fin $ds $null @{ toolu_s4 = ($viejas + (ST $px $ahora)) }
+Check 're2 reanudado: ediciones del turno si cuentan' ($r.out -match 'falta tester, reviewer, commit')
+$r = Run $fin $ds $null @{ toolu_s4 = @((SU 'encargo' $hace3h), (ST $px $hace2h)) }
+Check 're3 lanzado antes sin reanudar: cuenta todo' ($r.out -match 'falta tester, reviewer, commit')
+# --- tope de tiempo al leer subagentes ---
+$env:AUDIT_SUB_MS = '0'
+$r = Run $t1 $ds $null @{ toolu_s1 = @((SA 'Write' @{ file_path=$px } $ds)) }
+Check 'tp1 lectura cortada lo dice en el informe' (($r.out -match 'Lectura de subagentes cortada') -and ($r.out -notmatch 'Todo en orden'))
+$r = Run @((U 'x' $hace1h), (NT 'toolu_s1' 'completed'), (AT 'ok')) $ds $null @{ toolu_s1 = @((SA 'Write' @{ file_path=$px } $ds)) }
+Check 'tp2 cortada sin trabajo propio: igual hay informe' ($r.out -match 'Lectura de subagentes cortada')
+$env:AUDIT_IDIOMA = 'en'
+$r = Run $t1 $ds $null @{ toolu_s1 = @((SA 'Write' @{ file_path=$px } $ds)) }
+Check 'tp3 aviso de corte en ingles' ($r.out -match 'Subagent reading cut')
+$env:AUDIT_IDIOMA = 'es'; Remove-Item Env:AUDIT_SUB_MS
+$r = Run $t1 $ds $null @{ toolu_s1 = @((SA 'Write' @{ file_path=$px } $ds)) }
+Check 'tp4 sin corte no hay aviso' (($r.out -match 'implementer usado') -and ($r.out -notmatch 'cortada'))
 
 '--- real ---'
 $real = $null

@@ -37,6 +37,26 @@ T 'Get-Content "grande"' 'PowerShell' @{ command = 'Get-Content "archivo_grande.
 T 'cat x | tee y' 'Bash' @{ command = 'cat archivo_grande.py | tee y.txt' } $false $true
 T 'Read ruta con acentos' 'Read' @{ file_path = $grandeAcc } $false $true
 T 'cat ruta con acentos' 'Bash' @{ command = 'cat "carpeta áé/grande ñ.py"' } $false $true
+T 'cat >> con heredoc escribe' 'Bash' @{ command = "cat >> archivo_grande.py <<'EOF'`nhola`nEOF" } $false $false
+T 'cat > con heredoc escribe' 'Bash' @{ command = "cat > archivo_grande.py <<EOF`nhola`nEOF" } $false $false
+T 'cat <<EOF > destino escribe' 'Bash' @{ command = "cat <<EOF > archivo_grande.py`nhola`nEOF" } $false $false
+T 'cat grande > copia' 'Bash' @{ command = 'cat archivo_grande.py > copia.py' } $false $false
+T 'cat grande 2>/dev/null' 'Bash' @{ command = 'cat archivo_grande.py 2>/dev/null' } $false $true
+T 'cat grande 2>&1' 'Bash' @{ command = 'cat archivo_grande.py 2>&1' } $false $true
+T 'cat > x; cat grande' 'Bash' @{ command = 'cat chico.py > x.py; cat archivo_grande.py' } $false $true
+T 'cd y salto de linea y cat' 'Bash' @{ command = "cd .`ncat archivo_grande.py" } $false $true
+T 'cd y CRLF y cat' 'Bash' @{ command = "cd .`r`ncat archivo_grande.py" } $false $true
+T 'cat tras heredoc' 'Bash' @{ command = "cat > x <<EOF`nhead`nEOF`ncat archivo_grande.py" } $false $true
+T 'linea cat dentro de heredoc' 'Bash' @{ command = "git commit -F - <<'EOF'`ncat archivo_grande.py`nEOF" } $false $false
+T 'apostrofos en comentarios no ocultan cat' 'Bash' @{ command = "# don't`ncat archivo_grande.py`n# it's" } $false $true
+T 'apostrofos en comentarios PowerShell' 'PowerShell' @{ command = "# don't`nGet-Content archivo_grande.py`n# it's" } $false $true
+T '<<X entre comillas no es heredoc' 'Bash' @{ command = "echo `"<<X`"`ncat archivo_grande.py`nX" } $false $true
+T 'apostrofo escapado no oculta cat' 'Bash' @{ command = "echo don\'t`ncat archivo_grande.py`necho it\'s" } $false $true
+T 'comillas cruzadas no ocultan cat' 'Bash' @{ command = "echo 'a`"b'`ncat archivo_grande.py`necho 'c`"d'" } $false $true
+T 'cat en comentario no cuenta' 'Bash' @{ command = 'ls # ; cat archivo_grande.py' } $false $false
+T 'heredoc dentro de comillas sigue siendo cuerpo' 'Bash' @{ command = "git commit -m `"`$(cat <<'EOF'`ndon't`ncat archivo_grande.py`nEOF`n)`"" } $false $false
+$apo = Join-Path $base "o'brien.py"; [IO.File]::WriteAllText($apo, ('x' * 30000))
+T 'cat de archivo con apostrofo' 'Bash' @{ command = "cat `"o'brien.py`"" } $false $true
 $env:AUDIT_LECTURA_KB = '40'
 T 'AUDIT_LECTURA_KB=40: Read 30 KB permitido' 'Read' @{ file_path = $grande } $false $false
 Remove-Item Env:AUDIT_LECTURA_KB

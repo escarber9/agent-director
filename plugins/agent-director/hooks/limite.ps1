@@ -1,120 +1,199 @@
-﻿# Limite de 5 h (PreToolUse): con el limite casi agotado solo deja guardar progreso (PLAN.md/PROGRESO.md, git add/commit/status/diff).
+﻿# Limite de 5 h (PreToolUse): con el limite casi agotado solo deja guardar progreso (PLAN.md/PROGRESO.md, HISTORIAL.md, git add/commit/status/diff).
 # Lee limite.json que escribe el panel; si falta, esta viejo o ya se reinicio, no bloquea nunca.
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-# Umbral en %: userConfig (CLAUDE_PLUGIN_OPTION_*), luego AUDIT_LIMITE_PAUSA, luego 90. 0 = desactivado.
-function Get-UmbralPausa {
-  $opt = [Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_OPTION_AUDIT_LIMITE_PAUSA')
-  if ($opt -match '^\d+$') { return [int]$opt }
-  return (Get-IntEnv 'AUDIT_LIMITE_PAUSA' 90)
-}
-
-function Get-RutaLimite {
-  if ($env:AUDIT_LIMITE) { return $env:AUDIT_LIMITE }
-  return (Join-Path (Join-Path (Get-ConfigDir) 'auditoria') 'limite.json')
-}
-
-# Hora de reinicio (DateTimeOffset) o $null
-function ConvertTo-Reinicio($s) {
-  if (-not $s) { return $null }
-  $r = [DateTimeOffset]::MinValue
-  if ([DateTimeOffset]::TryParse("$s", [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$r)) { return $r }
-  return $null
-}
-
-# Estado vigente del limite (pct + reinicio) o $null si no hay datos fiables
-function Get-EstadoLimite {
-  $ruta = Get-RutaLimite
-  if (-not (Test-Path -LiteralPath $ruta)) { return $null }
-  $j = Get-Content -LiteralPath $ruta -Raw -Encoding UTF8 | ConvertFrom-Json
-  if ($null -eq $j -or $null -eq $j.pct -or $null -eq $j.ts) { return $null }
-  $ahora = [DateTimeOffset]::UtcNow
-  $vigMs = (Get-IntEnv 'AUDIT_LIMITE_VIGENCIA_MIN' 15) * 60000
-  if (($ahora.ToUnixTimeMilliseconds() - [double]$j.ts) -gt $vigMs) { return $null }
-  $rei = ConvertTo-Reinicio $j.reinicio
-  if ($rei -and $rei -le $ahora) { return $null }
-  return @{ pct = [double]$j.pct; reinicio = $rei }
-}
-
 function Test-ArchivoProgreso($ti) {
   $fp = "$($ti.file_path)"
   if (-not $fp) { return $false }
-  return ([IO.Path]::GetFileName($fp) -in @('PLAN.md', 'PROGRESO.md'))
+  return ([IO.Path]::GetFileName($fp) -in @('PLAN.md', 'PROGRESO.md', 'HISTORIAL.md'))
 }
 
-# Divide un comando en sentencias por ; / salto de linea / && fuera de comillas
-function Split-Sentencias([string]$t) {
-  $mask = Get-MascaraComillas $t
-  $sal = New-Object System.Collections.ArrayList
-  $ini = 0
-  for ($i = 0; $i -lt $t.Length; $i++) {
-    if ($mask[$i]) { continue }
-    $c = $t[$i]
-    $dob = ($c -eq '&' -and $i + 1 -lt $t.Length -and $t[$i + 1] -eq '&')
-    if ($c -ne ';' -and $c -ne "`n" -and -not $dob) { continue }
-    [void]$sal.Add($t.Substring($ini, $i - $ini))
-    if ($dob) { $i++ }
-    $ini = $i + 1
+# Analisis del comando segun el shell (no se ejecuta nada). Cada sentencia: crudo (texto), fuera (lo que no
+# va entre comillas), expande (fuera + comillas dobles) y palabras (sin comillas). Ante la duda, ok = $false.
+function New-Analisis([string]$t, [bool]$ps) {
+  return @{ t = $t; ps = $ps; i = 0; ini = 0; ok = $true; hay = $false
+    fuera = (New-Object System.Text.StringBuilder); expande = (New-Object System.Text.StringBuilder)
+    palabra = (New-Object System.Text.StringBuilder); palabras = (New-Object System.Collections.ArrayList)
+    sents = (New-Object System.Collections.ArrayList) }
+}
+
+# Coincidencia del patron justo en la posicion actual
+function Get-Aqui($a, [string]$rx) {
+  return ([regex]('\G(?:' + $rx + ')')).Match($a.t, $a.i)
+}
+
+function Add-Palabra($a, [string]$x) {
+  [void]$a.palabra.Append($x)
+  $a.hay = $true
+}
+
+function Close-Palabra($a) {
+  if ($a.hay) { [void]$a.palabras.Add($a.palabra.ToString()) }
+  [void]$a.palabra.Clear()
+  $a.hay = $false
+}
+
+# Cierra la sentencia que termina en $fin
+function Close-Sentencia($a, [int]$fin) {
+  Close-Palabra $a
+  $crudo = $a.t.Substring($a.ini, $fin - $a.ini).Trim()
+  if ($crudo) { [void]$a.sents.Add(@{ crudo = $crudo; fuera = $a.fuera.ToString(); expande = $a.expande.ToString(); palabras = @($a.palabras) }) }
+  [void]$a.fuera.Clear(); [void]$a.expande.Clear(); $a.palabras.Clear()
+}
+
+# Bash, dentro de comillas dobles: "$(cat <<'MARCA' + salto, cuerpo, linea MARCA y )" es un texto literal
+function Read-HeredocCat($a) {
+  $m = Get-Aqui $a '\$\(\s*cat\s+<<''(\w+)''[ \t]*\n'
+  if (-not $m.Success) { return $false }
+  $marca = '(?m)^' + [regex]::Escape($m.Groups[1].Value)
+  $c = ([regex]$marca).Match($a.t, $m.Index + $m.Length)
+  if (-not $c.Success) { return $false }
+  $a.i = $c.Index + $c.Length
+  $cola = Get-Aqui $a '\n\s*\)(?=")'
+  if (-not $cola.Success) { $a.ok = $false }
+  $a.i += $cola.Length
+  Add-Palabra $a 'x'
+  return $true
+}
+
+# Un caracter (o escape) dentro de comillas
+function Read-EnComillas($a, [char]$q) {
+  $c = $a.t[$a.i]
+  $doble = ($q -eq [char]34)
+  $esc = $(if ($a.ps) { [char]96 } else { [char]92 })
+  if ($doble -and $c -eq $esc -and $a.i + 1 -lt $a.t.Length) { Add-Palabra $a $a.t[$a.i + 1]; $a.i += 2; return }
+  if ($doble -and -not $a.ps -and $a.t[$a.i - 1] -eq $q -and (Read-HeredocCat $a)) { return }
+  Add-Palabra $a $c
+  if ($doble) { [void]$a.expande.Append($c) }
+  $a.i++
+}
+
+function Read-Comillas($a) {
+  $q = $a.t[$a.i]
+  $a.i++
+  $a.hay = $true
+  while ($a.i -lt $a.t.Length -and $a.t[$a.i] -ne $q) { Read-EnComillas $a $q }
+  if ($a.i -ge $a.t.Length) { $a.ok = $false }
+  $a.i++
+}
+
+# PowerShell: @' o @" + salto ... linea que empieza por '@ o "@
+function Read-AquiCadena($a) {
+  $m = Get-Aqui $a '@([''"])[ \t]*\n'
+  if (-not $m.Success) { return $false }
+  $q = $m.Groups[1].Value
+  $desde = $m.Index + $m.Length
+  $c = ([regex]('(?m)^' + $q + '@')).Match($a.t, $desde)
+  if (-not $c.Success) { $a.ok = $false; $a.i = $a.t.Length; return $true }
+  $cuerpo = $a.t.Substring($desde, $c.Index - $desde)
+  Add-Palabra $a $cuerpo
+  if ($q -eq '"') { [void]$a.expande.Append($cuerpo) }
+  $a.i = $c.Index + $c.Length
+  return $true
+}
+
+# Bash: git commit -F - <<'MARCA' (nada mas en esa linea salvo 2>&1), cuerpo y linea MARCA
+function Read-HeredocEntrada($a) {
+  if ($a.fuera.ToString() -notmatch '\s-F\s+-\s+$') { return $false }
+  $m = Get-Aqui $a '<<''(\w+)''[ \t]*(2>&1)?[ \t]*\n'
+  if (-not $m.Success) { return $false }
+  $marca = '(?m)^' + [regex]::Escape($m.Groups[1].Value) + '(?=\n|\z)'
+  $c = ([regex]$marca).Match($a.t, $m.Index + $m.Length)
+  if (-not $c.Success) { return $false }
+  $a.i = $c.Index + $c.Length
+  Close-Sentencia $a $a.i
+  $a.ini = $a.i
+  return $true
+}
+
+# Escape de Bash fuera de comillas: el caracter siguiente es literal (\ + salto une lineas)
+function Read-Escape($a) {
+  if ($a.i + 1 -lt $a.t.Length -and $a.t[$a.i + 1] -ne "`n") { Add-Palabra $a $a.t[$a.i + 1] }
+  $a.i += 2
+}
+
+# Construcciones que cambian como se lee el resto de la linea: no se intentan entender
+function Test-Dudoso($a) {
+  if ($a.t[$a.i] -eq '#') { return ($a.i -eq 0 -or "$($a.t[$a.i - 1])" -notmatch '\w') }
+  if ($a.ps) { return (Get-Aqui $a '--%').Success }
+  return (Get-Aqui $a "\$'").Success
+}
+
+# Separadores de sentencia y de palabra, y caracteres corrientes
+function Read-Suelto($a) {
+  $c = $a.t[$a.i]
+  $sep = Get-Aqui $a ';|\n|&&'
+  if ($sep.Success) {
+    Close-Sentencia $a $a.i
+    $a.i += $sep.Length
+    $a.ini = $a.i
+    return
   }
-  [void]$sal.Add($t.Substring($ini))
-  return @($sal | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+  if (Test-Dudoso $a) { $a.ok = $false }
+  [void]$a.fuera.Append($c); [void]$a.expande.Append($c)
+  if ([char]::IsWhiteSpace($c)) { Close-Palabra $a } else { Add-Palabra $a $c }
+  $a.i++
 }
 
-# Sentencia sin el contenido de las comillas (para buscar operadores peligrosos)
-function Get-SinComillas([string]$s) {
-  $mask = Get-MascaraComillas $s
-  $sb = New-Object System.Text.StringBuilder
-  for ($i = 0; $i -lt $s.Length; $i++) { if (-not $mask[$i]) { [void]$sb.Append($s[$i]) } }
-  return $sb.ToString()
+function Read-Fuera($a) {
+  $c = $a.t[$a.i]
+  if ($c -eq [char]34 -or $c -eq [char]39) { Read-Comillas $a; return }
+  if ($a.ps -and (Read-AquiCadena $a)) { return }
+  if (-not $a.ps -and $c -eq [char]92) { Read-Escape $a; return }
+  if (-not $a.ps -and (Read-HeredocEntrada $a)) { return }
+  Read-Suelto $a
 }
 
-# Sentencia sin lo que esta entre comillas simples (lo de comillas dobles si se expande en el shell)
-function Get-SinSimples([string]$s) {
-  $sb = New-Object System.Text.StringBuilder
-  $q = [char]0
-  foreach ($c in $s.ToCharArray()) {
-    if ($q -eq [char]39) { if ($c -eq [char]39) { $q = [char]0 }; continue }
-    if ($c -eq [char]39 -and $q -eq [char]0) { $q = $c; continue }
-    if ($c -eq [char]34) { $q = $(if ($q -eq [char]34) { [char]0 } else { $c }) }
-    [void]$sb.Append($c)
+# Sentencias del comando, o $null si no se puede saber como lo leera el shell
+function Get-Sentencias([string]$cmd, [bool]$ps) {
+  $t = $cmd -replace '\r\n', "`n"
+  if ($ps) {
+    # PowerShell trata las comillas tipograficas como comillas y un \r suelto como salto
+    $t = $t -replace '\r', "`n" -replace '[\u2018\u2019\u201A\u201B]', "'" -replace '[\u201C\u201D\u201E]', '"'
   }
-  return $sb.ToString()
+  $a = New-Analisis $t $ps
+  while ($a.ok -and $a.i -lt $t.Length) { Read-Fuera $a }
+  if (-not $a.ok) { return $null }
+  Close-Sentencia $a $t.Length
+  return , @($a.sents)
 }
 
-# git add/commit/status/diff sin tuberias, redirecciones, sustitucion de comandos ni --output (escribe archivo)
-function Test-SentenciaGit([string]$s) {
-  if ($s -notmatch '(?i)^git(\.exe)?\s+(add|commit|status|diff)(\s|$)') { return $false }
-  if ($s -match '(?i)\s--o[a-z-]*(=|\s|$)') { return $false }
-  if ((Get-SinComillas $s) -match '[|<>&`]') { return $false }
-  return ((Get-SinSimples $s) -notmatch '`|\$\(')
+# Sin tuberias, redirecciones, subexpresiones, bloques ni sustitucion de comandos; un 2>&1 final no escribe nada
+function Test-SinOperadores($s) {
+  if (($s.fuera -replace '\s2>&1\s*$', '') -match '[|<>&`(){}]') { return $false }
+  return ($s.expande -notmatch '`|\$\(')
 }
 
-# Mensaje de commit por heredoc: $(cat <<'MARCA' + salto, cuerpo, linea MARCA, y solo )" hasta el final.
-# Si cumple, se sustituye por un texto inerte; si no, se devuelve igual (y lo rechaza Test-SentenciaGit).
-function Remove-HeredocCommit([string]$cmd) {
-  $m = [regex]::Match($cmd, '\$\(\s*cat\s+<<''(\w+)''[ \t]*\r?\n')
-  if (-not $m.Success) { return $cmd }
-  $resto = $cmd.Substring($m.Index + $m.Length)
-  $c = [regex]::Match($resto, '(?m)^' + [regex]::Escape($m.Groups[1].Value) + '\r?$')
-  if (-not $c.Success) { return $cmd }
-  if ($resto.Substring($c.Index + $c.Length) -notmatch '^\s*\)"\s*$') { return $cmd }
-  return $cmd.Substring(0, $m.Index) + 'x"'
+# cd <ruta>: las sentencias que le siguen se revisan igual que las demas
+function Test-SentenciaCd($s) {
+  if (($s.crudo -replace '\s+2>&1$', '') -notmatch '(?i)^(cd|Set-Location)\s+("[^"]*"|''[^'']*''|[^\s"''()]+)$') { return $false }
+  return (Test-SinOperadores $s)
 }
 
-function Test-ComandoPermitido([string]$cmd) {
-  $t = Remove-HeredocCommit $cmd
-  $sents = @(Split-Sentencias $t)
-  if ($sents.Count -eq 0) { return $false }
-  foreach ($s in $sents) { if (-not (Test-SentenciaGit $s)) { return $false } }
+# git [-C ruta] add/commit/status/diff/remote -v, sin --output (escribe archivo). -C es sensible a mayusculas (-c no).
+# --output se busca en las palabras ya sin comillas; fuera de comillas no se admiten variables.
+function Test-SentenciaGit($s) {
+  if (($s.crudo -replace '\s+2>&1$', '') -notmatch '(?i)^git(\.exe)?\s+((?-i:-C)\s+("[^"]*"|''[^'']*''|[^\s"'']+)\s+)?((add|commit|status|diff)(\s|$)|remote\s+(-v|--verbose)$)') { return $false }
+  if (@($s.palabras | Where-Object { $_ -match '(?i)^--o[a-z-]*(=|$)' }).Count -gt 0) { return $false }
+  if ($s.fuera.Contains('$')) { return $false }
+  return (Test-SinOperadores $s)
+}
+
+function Test-ComandoPermitido([string]$cmd, [bool]$ps) {
+  $sents = Get-Sentencias $cmd $ps
+  if ($null -eq $sents -or $sents.Count -eq 0) { return $false }
+  foreach ($s in $sents) { if (-not ((Test-SentenciaCd $s) -or (Test-SentenciaGit $s))) { return $false } }
   return $true
 }
 
 function Test-PermitidoEnPausa($d) {
   $t = "$($d.tool_name)"
   $ti = $d.tool_input
+  # Informar, preguntar, cargar herramientas y programar el reinicio (la app pide permiso aparte)
+  if ($t -in @('SubagentHandback', 'AskUserQuestion', 'ToolSearch', 'mcp__scheduled-tasks__create_scheduled_task')) { return $true }
   if ($t -in @('Read', 'Write', 'Edit', 'MultiEdit')) { return (Test-ArchivoProgreso $ti) }
-  if ($t -in @('Bash', 'PowerShell')) { return (Test-ComandoPermitido "$($ti.command)") }
+  if ($t -in @('Bash', 'PowerShell')) { return (Test-ComandoPermitido "$($ti.command)" ($t -eq 'PowerShell')) }
   if ($t -eq 'Skill') { return ("$($ti.skill)" -match '(^|:)guardar-progreso$') }
   return $false
 }
@@ -164,6 +243,7 @@ try {
   if (-not $raw) { exit 0 }
   $d = $raw | ConvertFrom-Json
   . (Join-Path $PSScriptRoot 'comun.ps1')
+  . (Join-Path $PSScriptRoot 'lib-limite.ps1')
   Invoke-Limite $d
   exit 0
 }

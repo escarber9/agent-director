@@ -51,6 +51,9 @@ Current phase: <number and name>
 5. If the project has no remote (`git remote -v` empty), remind the user in one line that it is worth pushing it to a private GitHub repo as a backup. Never push unless asked.
 6. Tell the user in one line that the phase was saved. Only suggest opening a new session if the chat memory passes ~80% of the compaction limit (or if it was saved because of the 5-hour limit); otherwise continue in this chat.
 
+## During the 5-hour limit pause
+Save only the essentials: PLAN.md / PROGRESO.md and the commit. Leave everything else (moving phases to HISTORIAL.md, other files, checks) for later.
+
 ## When resuming
 If the user opens a new session and says "continue" ("continúa"), read PLAN.md and PROGRESO.md, and go on from "Next step" without re-exploring the whole project. Work only on the current phase.
 

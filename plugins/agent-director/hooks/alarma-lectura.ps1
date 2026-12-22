@@ -12,7 +12,7 @@ $limiteKB = Get-IntEnv 'AUDIT_LECTURA_KB' $limiteKB
 $limiteLineas = Get-IntEnv 'AUDIT_LECTURA_LINEAS' $limiteLineas
 
 function Get-KB($ruta, $cwd) {
-  if (-not $ruta) { return 0 }
+  if (-not $ruta -or $ruta.IndexOfAny([IO.Path]::GetInvalidPathChars()) -ge 0) { return 0 }   # un texto citado no es ruta
   if (-not [IO.Path]::IsPathRooted($ruta)) { $ruta = Join-Path $cwd $ruta }
   if (Test-Path -LiteralPath $ruta -PathType Leaf) { return [math]::Round((Get-Item -LiteralPath $ruta).Length / 1KB, 1) }
   return 0
@@ -28,17 +28,123 @@ function Get-LecturaRead($d, $cwd) {
   return @{ archivo = $archivo; kb = $kb }
 }
 
+# Limpieza previa para que las expresiones de abajo no se confundan: quita comentarios y desactiva lo que
+# esta entre comillas o escapado y parece sintaxis (<<, @', la otra comilla). Los cuerpos de heredoc y
+# here-string quedan intactos (los quita Split-Cuerpos). Las comillas literales pasan a \x02 (') y \x03 (").
+function New-Limpieza([string]$t, [bool]$ps) {
+  return @{ t = $t; ps = $ps; i = 0; q = [char]0; ini = 0; marcas = (New-Object System.Collections.ArrayList)
+    sb = (New-Object System.Text.StringBuilder) }
+}
+
+function Get-Aqui($l, [string]$rx) {
+  return ([regex]('\G(?:' + $rx + ')')).Match($l.t, $l.i)
+}
+
+function Add-Tramo($l, [string]$x, [int]$avance) {
+  [void]$l.sb.Append($x)
+  $l.i += $avance
+}
+
+function Get-ComillaLiteral([char]$c) {
+  if ($c -eq [char]39) { return "$([char]2)" }
+  if ($c -eq [char]34) { return "$([char]3)" }
+  return "$c"
+}
+
+# Tras un salto de linea, copia tal cual los cuerpos de los heredoc abiertos en la linea anterior
+function Copy-Cuerpos($l) {
+  Add-Tramo $l "`n" 1
+  foreach ($marca in $l.marcas) {
+    $fin = ([regex]('(?m)^[ \t]*' + $marca + '[ \t]*\r?$')).Match($l.t, $l.i)
+    if ($fin.Success) { $n = $fin.Index + $fin.Length - $l.i; Add-Tramo $l $l.t.Substring($l.i, $n) $n }
+  }
+  $l.marcas.Clear()
+}
+
+# <<MARCA: real fuera de comillas o dentro de "$( ... "; en otro texto entre comillas se desactiva
+function Step-Heredoc($l) {
+  $m = Get-Aqui $l '(<<<)|<<-?[ \t]*([''"]?)(\w+)\2'
+  if (-not $m.Success) { return $false }
+  $real = ($l.q -eq [char]0)
+  if ($l.q -eq [char]34) { $real = $l.t.Substring($l.ini, $l.i - $l.ini).Contains('$(') }
+  if ($m.Groups[1].Success -or -not $real) {
+    if ($l.q -eq [char]0) { Add-Tramo $l $m.Value $m.Length } else { Add-Tramo $l ('_' * 2) 2 }
+    return $true
+  }
+  [void]$l.marcas.Add($m.Groups[3].Value)
+  Add-Tramo $l $m.Value $m.Length
+  return $true
+}
+
+function Step-Comillas($l) {
+  $c = $l.t[$l.i]
+  if ($c -eq $l.q) { $l.q = [char]0; Add-Tramo $l "$c" 1; return }
+  if ($c -eq [char]64 -and (Get-Aqui $l '@[''"]').Success) { Add-Tramo $l '_' 1; return }
+  Add-Tramo $l (Get-ComillaLiteral $c) 1
+}
+
+# Comentarios y here-strings de PowerShell (solo fuera de comillas)
+function Step-Bloque($l) {
+  $com = '(?<![^\s;|&(])#[^\n]*'
+  if ($l.ps) { $com = '<#[\s\S]*?#>|' + $com }
+  $m = Get-Aqui $l $com
+  if ($m.Success) { $l.i += $m.Length; return $true }
+  if (-not $l.ps) { return $false }
+  $h = Get-Aqui $l '@([''"])[ \t]*\r?\n[\s\S]*?\n\1@'
+  if ($h.Success) { Add-Tramo $l $h.Value $h.Length }
+  return $h.Success
+}
+
+function Step-Fuera($l) {
+  if (Step-Bloque $l) { return }
+  $c = $l.t[$l.i]
+  if ($c -eq [char]34 -or $c -eq [char]39) { $l.q = $c; $l.ini = $l.i }
+  if (-not $l.ps -and $c -eq [char]64 -and (Get-Aqui $l '@[''"]').Success) { $c = [char]95 }
+  Add-Tramo $l "$c" 1
+}
+
+function Step-Limpieza($l) {
+  $c = $l.t[$l.i]
+  $esc = $(if ($l.ps) { [char]96 } else { [char]92 })
+  if ($c -eq $esc -and $l.q -ne [char]39 -and $l.i + 1 -lt $l.t.Length) {
+    $s = $l.t[$l.i + 1]
+    if ($s -eq [char]34 -or $s -eq [char]39) { Add-Tramo $l (Get-ComillaLiteral $s) 2 } else { Add-Tramo $l "$c$s" 2 }
+    return
+  }
+  if ($c -eq "`n") { Copy-Cuerpos $l; return }
+  if (Step-Heredoc $l) { return }
+  if ($l.q -ne [char]0) { Step-Comillas $l } else { Step-Fuera $l }
+}
+
+function Get-ComandoLimpio([string]$cmd, [bool]$ps) {
+  $l = New-Limpieza $cmd $ps
+  while ($l.i -lt $cmd.Length) { Step-Limpieza $l }
+  return $l.sb.ToString()
+}
+
+# Parte del comando que puede volcar contenido en el contexto: sin cuerpos de heredoc/here-string
+# y sin los tramos cuya salida normal va a un archivo (2> y >&2 no cuentan)
+function Get-TextoLectura([string]$cmd) {
+  $texto = (Split-Cuerpos $cmd).texto -replace '\x01\d+\x01', ' '
+  $tramos = foreach ($m in [regex]::Matches($texto, '(?:"[^"]*"|''[^'']*''|>&|[^;|&\r\n"'']|["''])+')) {
+    $limpio = $m.Value -replace '"[^"]*"', '""' -replace "'[^']*'", "''"
+    if ($limpio -notmatch '(^|[^\d&>=\-])1?>>?(?![>&=])(?!\s*/dev/(std|tty|fd))') { $m.Value }
+  }
+  return (@($tramos) -join "`n")
+}
+
 # Lectura completa por shell (cat, type, Get-Content...): el archivo mas grande que menciona el comando
 function Get-LecturaShell($d, $cwd) {
   $archivo = $null; $kb = 0
-  $cmd = "$($d.tool_input.command)"
+  $original = Get-ComandoLimpio "$($d.tool_input.command)" ($d.tool_name -eq 'PowerShell')
+  $cmd = Get-TextoLectura $original
   # Texto entre comillas se vacia para que solo cuente el comando en posicion de comando
   $sinComillas = $cmd -replace '"[^"]*"', '""' -replace "'[^']*'", "''"
-  $leeCompleto = $sinComillas -match '(?i)(^|[|;&(])\s*(cat|type|tac|nl|more|less|Get-Content|gc)(\s|$)'
-  $filtrado = $cmd -match '(?i)(\b(head|tail|grep|rg|sed|awk|wc|findstr|Select-String|Select-Object|Measure-Object)\b|-TotalCount|-Tail\b|-First\b|-Head\b)'
+  $leeCompleto = $sinComillas -match '(?i)(^|[|;&(\r\n])\s*(cat|type|tac|nl|more|less|Get-Content|gc)(\s|$)'
+  $filtrado = (Split-Cuerpos $original).texto -match '(?i)(\b(head|tail|grep|rg|sed|awk|wc|findstr|Select-String|Select-Object|Measure-Object)\b|-TotalCount|-Tail\b|-First\b|-Head\b)'
   if ($leeCompleto -and -not $filtrado) {
     foreach ($m in [regex]::Matches($cmd, '"[^"]+"|''[^'']+''|[^\s|;&<>()]+')) {
-      $t = $m.Value.Trim('"', "'")
+      $t = $m.Value.Trim('"', "'").Replace([char]2, [char]39).Replace([char]3, [char]34)
       $k = Get-KB $t $cwd
       if ($k -gt $kb) { $kb = $k; $archivo = $t }
     }

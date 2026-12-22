@@ -2,6 +2,7 @@
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 # Hook Stop "auditor": determinista, sin IA. Nunca rompe la sesion (siempre exit 0).
 . (Join-Path $PSScriptRoot 'comun.ps1')
+. (Join-Path $PSScriptRoot 'lib-limite.ps1')
 
 # Mensajes visibles (informe, toast, razon del bloqueo) en espanol e ingles; marcadores {0}, {1}...
 $script:Msg = @{
@@ -27,6 +28,7 @@ $script:Msg = @{
         todoOrden = '✅ Todo en orden'
         avisoLider = '⚠️ El líder hizo {0} ediciones de código y {1} comandos directamente (debería delegar)'
         toast = 'Auditoría Claude'
+        subCortado = '⚠️ Lectura de subagentes cortada por tiempo: solo cuenta lo leído'
         reason = 'Auditor: falta {0}. Complétalos o escribe una línea `Sin <paso>: <razón>` (ej. `Sin tester: cambio mínimo`).'
     }
     en = @{
@@ -51,6 +53,7 @@ $script:Msg = @{
         todoOrden = '✅ All in order'
         avisoLider = '⚠️ The leader made {0} code edits and {1} commands directly (should delegate)'
         toast = 'Claude Audit'
+        subCortado = '⚠️ Subagent reading cut by the time limit: only what was read counts'
         reason = 'Auditor: missing {0}. Complete them or write a line `Without <step>: <reason>` (e.g. `Without tester: minimal change`).'
     }
 }
@@ -58,6 +61,8 @@ function Get-Msg([string]$clave, [object[]]$valores = @()) { return (Get-Texto $
 
 # JSON de una linea del transcript; $null si es enorme (>2 MB) o no se puede leer
 function ConvertFrom-LineaJson([string]$l) {
+    # Una captura pegada pasa de 2 MB: se vacia su base64 (no se usa) para poder leer el mensaje
+    if ($l.Length -gt 2000000) { $l = $l -replace '"(data|base64)":"[A-Za-z0-9+/=]{1000,}"', '"$1":""' }
     if (-not $l -or $l.Length -gt 2000000) { return $null }
     try { return ($l | ConvertFrom-Json) } catch { return $null }
 }
@@ -101,8 +106,10 @@ function Test-MensajeUsuario($e) {
 
 # Razon dada por el director: linea "Sin tester: ..." / "Without tester: ..." (o reviewer; admite viñetas y negritas)
 function Get-Razon($texto, $quien) {
-    $rx = '(?i)^[\s\-\*]*(?:Sin|Without) ' + $quien + ':\s*\**\s*(\S.*?)[\s\*]*$'
+    $rx = '(?i)^[\s\-\*]*(?:Sin|Without) ' + $quien + '\**:\s*\**\s*(\S.*?)[\s\*]*$'
     foreach ($ln in ([string]$texto -split "`r?`n")) {
+        # linea entera entre acentos graves
+        if ($ln -match '^[\s\-\*]*`(.*)`[\s\*\.]*$') { $ln = $Matches[1] }
         if ($ln -match $rx) {
             $r = $Matches[1]
             # el marcador literal de la plantilla no es una razon
@@ -268,6 +275,7 @@ function New-EstadoAuditoria {
         maxEdit = 4; maxCmd = 6; maxLect = 5; avisos = @()
         archivos = @(); pasos = @(); lineas = @(); faltan = @(); claveBloqueo = ''
         git = $null; codigoCambiado = $false; sinCommit = 0; rd = $null; repoResp = $null
+        inicioTurno = $null; subReloj = $null; subMs = 5000; subCortado = $false
     }
 }
 
@@ -386,12 +394,14 @@ function Add-Edicion($Aud, $b) {
 }
 
 # Escribir archivos por shell (Set-Content, >, tee, heredoc, cp...) cuenta como trabajo, igual que Edit/Write
-function Add-DestinosShell($Aud, $w) {
+function Add-DestinosShell($Aud, $destinos) {
     $Aud.trabajo = $true
     $esCod = $false
-    foreach ($dd in $w.destinos) {
-        if ($dd -notmatch '^\$') { $Aud.editados += $dd }
-        if (Test-EsCodigo $dd) { $esCod = $true }
+    foreach ($dd in $destinos) {
+        $r = Convert-RutaShell $dd
+        if ($r) { $Aud.editados += $r }
+        # La ruta ya convertida: '' (/tmp, ~, variables) no es codigo del proyecto
+        if (Test-EsCodigo $r) { $esCod = $true }
     }
     if ($esCod) { $Aud.nEdit += 1 } else { $Aud.nCmd += 1 }
 }
@@ -400,13 +410,15 @@ function Test-ComandoRutina([string]$cmd) {
     return (($cmd.TrimStart() -match '^git(\s|$)') -or ($cmd.TrimStart() -match '^py -m unittest') -or ($cmd -like '*auditoria.ps1*'))
 }
 
+# Un comando de rutina no suma a nCmd y su salida a archivos que no son codigo (logs, parches) no es trabajo
 function Add-ComandoShell($Aud, $b) {
     $cmd = [string]$b.input.command
-    if ($cmd -match '\bgit\b[^\r\n|;&]*\scommit\b') { $Aud.hizoCommit = $true }
-    if (Test-ComandoRutina $cmd) { return }
-    $w = Get-EscrituraShell $cmd
-    if ($w.destinos.Count -gt 0) { Add-DestinosShell $Aud $w }
-    else { $Aud.nCmd += 1 }
+    if (Test-EsCommit $cmd) { $Aud.hizoCommit = $true }
+    $rutina = Test-ComandoRutina $cmd
+    $ds = @((Get-EscrituraShell $cmd).destinos)
+    if ($rutina) { $ds = @($ds | Where-Object { Test-EsCodigo $_ }) }
+    if ($ds.Count -gt 0) { Add-DestinosShell $Aud $ds }
+    elseif (-not $rutina) { $Aud.nCmd += 1 }
 }
 
 function Add-ToolUse($Aud, $b) {
@@ -423,7 +435,7 @@ function Add-ToolResult($Aud, $b) {
         $k = $tb.IndexOf('[HOOK-BLOQUEO]')
         $Aud.bloqTextos += $tb.Substring($k + 14).Trim()
     }
-    if ($tb.Contains('Async agent launched')) { $Aud.asyncIds[[string]$b.tool_use_id] = $true }
+    if ($tb.TrimStart().StartsWith('Async agent launched')) { $Aud.asyncIds[[string]$b.tool_use_id] = $true }
 }
 
 function Add-TextoAsistente($Aud, [string]$texto) {
@@ -454,12 +466,113 @@ function Read-Turno($Aud) {
     if ($lam.Trim() -and -not $Aud.lamEnTr) { $Aud.textoAsist += "`n$lam"; $Aud.ultimoTexto = $lam }
 }
 
+# --- Ediciones de los subagentes ----------------------------------------------------------------
+
+# Transcripts en <sesion>\subagents: agent-X.jsonl, ligado al lanzamiento por el toolUseId de agent-X.meta.json
+function Get-IndiceSubagentes($tp) {
+    $idx = @{}
+    try {
+        $dir = Join-Path ($tp -replace '\.jsonl$', '') 'subagents'
+        foreach ($m in [IO.Directory]::GetFiles($dir, '*.meta.json')) {
+            if ([IO.File]::ReadAllText($m) -match '"toolUseId"\s*:\s*"([^"]+)"') { $idx[$Matches[1]] = $m -replace '\.meta\.json$', '.jsonl' }
+        }
+    }
+    catch { Write-Verbose "ignorado (best effort): $_" }
+    return $idx
+}
+
+# Archivos que escribe una herramienta usada por un subagente
+function Get-RutasSubagente($b) {
+    $rutas = @()
+    if ($b.name -in @('Edit', 'Write', 'MultiEdit', 'NotebookEdit')) { $rutas = @([string]$b.input.file_path, [string]$b.input.notebook_path) }
+    elseif ($b.name -in @('Bash', 'PowerShell') -and (Test-PuedeEscribir ([string]$b.input.command))) {
+        $rutas = @((Get-EscrituraShell ([string]$b.input.command)).destinos | ForEach-Object { Convert-RutaShell $_ })
+    }
+    return @($rutas | Where-Object { $_ })
+}
+
+# Tope de tiempo compartido por todos los subagentes (hooks.json corta el hook entero a los 15 s)
+function Test-SinTiempo($Aud) {
+    if ($Aud.subReloj.ElapsedMilliseconds -ge $Aud.subMs) { $Aud.subCortado = $true }
+    return $Aud.subCortado
+}
+
+# Encargo al subagente: su primer mensaje, o uno posterior que lo reanuda
+function Test-LineaEncargo([string]$l, $esPrimero) {
+    if (-not $l.Contains('"type":"user"') -or $l.Contains('"tool_use_id"')) { return $false }
+    return ($esPrimero -or $l -match '"content":"(The coordinator sent a|Another Claude session sent a)')
+}
+
+# Lo leido de un subagente cuenta desde el inicio del turno; si su ultimo encargo es anterior (lanzado
+# antes y sin reanudar), desde ese encargo. Sin horas no se filtra. Sigue los agentes que lanzo.
+function Add-UsosSubagente($Aud, $usos, $encargo, $cola) {
+    $corte = $Aud.inicioTurno
+    if ($encargo -and $corte -and $encargo -lt $corte) { $corte = $encargo }
+    foreach ($e in $usos) {
+        $hora = $e.timestamp -as [DateTimeOffset]
+        if ($hora -and $corte -and $hora -lt $corte) { continue }
+        foreach ($b in @($e.message.content)) {
+            if ($b.type -ne 'tool_use') { continue }
+            if ($b.name -in @('Agent', 'Task')) { $cola.Enqueue([string]$b.id) }
+            foreach ($r in (Get-RutasSubagente $b)) {
+                $Aud.editados += Resolve-Archivo $r $e.cwd
+                $Aud.trabajo = $true
+            }
+        }
+    }
+}
+
+function Read-Subagente($Aud, $ruta, $cola) {
+    $usos = New-Object System.Collections.ArrayList
+    $encargo = $null; $primero = $true
+    try {
+        foreach ($l in [IO.File]::ReadLines($ruta)) {
+            if (Test-SinTiempo $Aud) { break }
+            if (Test-LineaEncargo $l $primero) {
+                $primero = $false
+                $encargo = (ConvertFrom-LineaJson $l).timestamp -as [DateTimeOffset]
+                continue
+            }
+            # Solo se parsean las lineas que pueden editar o lanzar: estos transcripts son grandes
+            if ($l -notmatch '"name":"(Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Agent|Task)"') { continue }
+            $e = ConvertFrom-LineaJson $l
+            if ($e.type -eq 'assistant') { [void]$usos.Add($e) }
+            # Se aplica sobre la marcha para que un corte no pierda lo ya leido
+            if ($usos.Count -ge 20) { Add-UsosSubagente $Aud $usos $encargo $cola; $usos.Clear() }
+        }
+        Add-UsosSubagente $Aud $usos $encargo $cola
+    }
+    catch { Write-Verbose "ignorado (best effort): $_" }
+}
+
+# Suma a lo editado lo de los agentes terminados en el turno (lanzados en el, o antes y avisados en el).
+# Sin transcript no se supone nada.
+function Add-EdicionesSubagentes($Aud) {
+    $cola = New-Object System.Collections.Queue
+    foreach ($a in $Aud.lanz) { if (-not (Test-EnCurso $Aud $a.id)) { $cola.Enqueue($a.id) } }
+    foreach ($id in $Aud.terminados.Keys) { $cola.Enqueue($id) }
+    if ($cola.Count -eq 0) { return }
+    $Aud.inicioTurno = $Aud.entradas[0].timestamp -as [DateTimeOffset]
+    $Aud.subMs = Get-IntEnv 'AUDIT_SUB_MS' 5000
+    $Aud.subReloj = [Diagnostics.Stopwatch]::StartNew()
+    $idx = Get-IndiceSubagentes $Aud.tp
+    $vistos = @{}
+    while ($cola.Count -gt 0 -and -not $Aud.subCortado) {
+        $id = [string]$cola.Dequeue()
+        if ($vistos.ContainsKey($id) -or -not $idx.ContainsKey($id)) { continue }
+        $vistos[$id] = $true
+        Read-Subagente $Aud $idx[$id] $cola
+    }
+}
+
+function Test-EnCurso($Aud, $id) { return ($Aud.asyncIds.ContainsKey($id) -and -not $Aud.terminados.ContainsKey($id)) }
+
 # Agentes: en curso = lanzados en async sin task-notification
 function Resolve-Agentes($Aud) {
     $agList = @()
     $pendTipos = @()
     foreach ($a in $Aud.lanz) {
-        $en = $Aud.asyncIds.ContainsKey($a.id) -and -not $Aud.terminados.ContainsKey($a.id)
+        $en = Test-EnCurso $Aud $a.id
         if ($en) { $pendTipos += $a.tipo }
         $agList += @{ tipo = $a.tipo; descripcion = $a.descripcion; estado = $(if ($en) { 'en_curso' } else { 'terminado' }) }
     }
@@ -487,6 +600,7 @@ function Get-AvisosLider($Aud) {
     $Aud.maxLect = Get-IntEnv 'AUDIT_MAX_LECTURAS' 5
     $avisos = @()
     if ($Aud.nEdit -ge $Aud.maxEdit -or $Aud.nCmd -ge $Aud.maxCmd) { $avisos += Get-Msg 'avisoLider' @($Aud.nEdit, $Aud.nCmd) }
+    if ($Aud.subCortado) { $avisos += Get-Msg 'subCortado' }
     $Aud.avisos = $avisos
 }
 
@@ -500,28 +614,62 @@ function Get-CwdNormal($cwd) {
 
 # --- Informe (lineas y pasos) ------------------------------------------------------------------
 
-# Estado git del cwd: numero de cambios pendientes, archivos editados en este turno y los que siguen sin commit
+# Lo editado en el turno que cae dentro de $raiz: ruta completa y relativa
+function Get-EditadosEn($Aud, $raiz) {
+    $raiz = (([string]$raiz) -replace '/', '\').TrimEnd('\')
+    if (-not $raiz) { return }
+    $vistos = @{}
+    foreach ($f0 in $Aud.editados) {
+        $f = Resolve-Archivo $f0 $Aud.cwd
+        try { $f = [IO.Path]::GetFullPath($f) } catch { continue }
+        if ($vistos.ContainsKey($f) -or -not $f.StartsWith($raiz + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $vistos[$f] = $true
+        @{ abs = $f; rel = $f.Substring($raiz.Length + 1) }
+    }
+}
+
+# Anota los archivos del turno y si alguno es codigo que existe (un temporal borrado o un Write rechazado no)
+function Add-Archivos($Aud, $editados) {
+    foreach ($x in $editados) {
+        $Aud.archivos += $x.rel
+        if ((Test-EsCodigo $x.abs) -and (Test-Path -LiteralPath $x.abs)) { $Aud.codigoCambiado = $true }
+    }
+}
+
+# Codigo que ya no esta en disco: cuenta si git lo da como pendiente o esta en un commit del turno
+function Test-CodigoAusenteEnGit($Aud, $editados) {
+    $cod = @($editados | Where-Object { Test-EsCodigo $_.abs } | Select-Object -First 100)
+    if ($cod.Count -eq 0) { return $false }
+    $abs = @($cod | ForEach-Object { $_.abs })
+    if (@(git -C $Aud.cwd status --porcelain -uall -- $abs 2>$null | Where-Object { $_ }).Count -gt 0) { return $true }
+    $desde = [string]$Aud.entradas[0].timestamp
+    if (-not $desde) { return $false }
+    $commit = @(git -C $Aud.cwd -c core.quotepath=false log "--since=$desde" --name-only --pretty=format: -- $abs 2>$null | Where-Object { $_ })
+    return ($commit.Count -gt 0)
+}
+
+# Estado git del cwd: numero de cambios pendientes, archivos editados en este turno y los que siguen sin commit.
+# Sin git solo se anotan los archivos editados dentro del cwd.
 function Get-EstadoGit($Aud) {
     $cwd = $Aud.cwd
     if (-not ($cwd -and (Test-Path -LiteralPath $cwd))) { return }
     $null = git -C $cwd rev-parse --is-inside-work-tree 2>$null
-    if ($LASTEXITCODE -ne 0) { return }
+    if ($LASTEXITCODE -ne 0) { Add-Archivos $Aud @(Get-EditadosEn $Aud $cwd); return }
     $st = @(git -C $cwd status --porcelain 2>$null | Where-Object { $_ })
     $Aud.git = $st.Count
-    # Solo lo editado en este turno (Edit/Write/NotebookEdit) y dentro del repo del cwd
-    $top = [string](git -C $cwd rev-parse --show-toplevel 2>$null)
-    $top = ($top -replace '/', '\').TrimEnd('\')
-    foreach ($f0 in @($Aud.editados | Select-Object -Unique)) {
-        $f = Resolve-Archivo $f0 $cwd
-        if (-not $top -or -not $f.StartsWith($top + '\', [StringComparison]::OrdinalIgnoreCase)) { continue }
-        $Aud.archivos += $f.Substring($top.Length + 1)
-        if (Test-EsCodigo $f) { $Aud.codigoCambiado = $true }
-        if (@(git -C $cwd status --porcelain -- $f 2>$null | Where-Object { $_ }).Count -gt 0) { $Aud.sinCommit += 1 }
+    # Solo lo editado en este turno (lider y subagentes) y dentro del repo del cwd
+    $dentro = @(Get-EditadosEn $Aud ([string](git -C $cwd rev-parse --show-toplevel 2>$null)))
+    Add-Archivos $Aud $dentro
+    if (-not $Aud.codigoCambiado) { $Aud.codigoCambiado = Test-CodigoAusenteEnGit $Aud $dentro }
+    # Una llamada a git por cada 100 archivos, no una por archivo
+    for ($i = 0; $i -lt $dentro.Count; $i += 100) {
+        $lote = @($dentro[$i..([Math]::Min($i + 99, $dentro.Count - 1))] | ForEach-Object { $_.abs })
+        $Aud.sinCommit += @(git -C $cwd status --porcelain -uall -- $lote 2>$null | Where-Object { $_ }).Count
     }
 }
 
 function Add-LineasAgentes($Aud) {
-    foreach ($a in 'Explore', 'implementer', 'tester', 'reviewer') {
+    foreach ($a in 'Explore', 'implementer', 'tester', 'reviewer', 'operator') {
         if ($Aud.agentes.ContainsKey($a.ToLower())) { $Aud.lineas += Get-Msg 'usado' @($a) }
     }
     if ($Aud.codigoCambiado -and $Aud.pend -eq 0) {
@@ -690,6 +838,8 @@ function Resolve-Bloqueo($Aud) {
     $avisado = ($faltan.Count -gt 0) -and ($Aud.entrada.stop_hook_active -ne $true)
     # No bloquear si el asistente termina preguntando al usuario
     if ($avisado -and (Test-TerminaPregunta $Aud.ultimoTexto)) { $avisado = $false }
+    # En la pausa por limite no se puede lanzar tester ni reviewer: se informa sin bloquear
+    if ($avisado -and (Test-PausaActiva)) { $avisado = $false }
     # Maximo un bloqueo por turno
     $tsIni = [string]$Aud.entradas[0].timestamp; if (-not $tsIni) { $tsIni = 'idx0' }
     $sid = [string]$Aud.entrada.session_id; if (-not $sid) { $sid = [string]$Aud.tp }
@@ -763,6 +913,7 @@ function Invoke-Auditoria {
     if (-not (Read-EntradasTurno $Aud)) { return }
     Read-Turno $Aud
     Resolve-Agentes $Aud
+    Add-EdicionesSubagentes $Aud
     $Aud.ctx = Get-ContextoTokens $Aud.entradas
     Get-AvisosLider $Aud
     $Aud.cwd = Get-CwdNormal $Aud.entrada.cwd

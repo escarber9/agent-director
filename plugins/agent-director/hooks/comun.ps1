@@ -258,6 +258,30 @@ function Get-ResultadoEscritura($ctx) {
     return @{ destinos = $ds; escrituras = $escrituras; lineas = $max }
 }
 
+# Ruta de un destino de shell vista desde Windows: /d/x -> D:\x. '' si no se puede situar (/tmp, ~, variables)
+function Convert-RutaShell([string]$d) {
+    if ($d -match '^(\$|~|%[^%\\/]+%|/tmp(/|$))') { return '' }
+    if ($d -match '^/([A-Za-z])/(.*)$') { return ($Matches[1].ToUpper() + ':\' + ($Matches[2] -replace '/', '\')) }
+    return $d
+}
+
+# Filtro barato antes de Get-EscrituraShell (lento en cientos de comandos): $false = seguro que no escribe nada.
+# Debe cubrir todo lo que ese analisis detecta.
+function Test-PuedeEscribir([string]$cmd) {
+    return ($cmd -match '-Content|Out-File|Tee-Object|New-Item|\btee\b|copy|move|\bcp\b|\bmv\b|IO\.File|(?<![\d&<>=\-|])>{1,2}(?![&=>])(?![ \t]*(?:/dev/null|\$null))')
+}
+
+# El comando hace un commit: 'commit' es el subcomando de git (tras sus opciones globales), no un argumento
+function Test-EsCommit([string]$cmd) {
+    $val = '(?:"[^"]*"|''[^'']*''|[^\s"''|;&])+'
+    $rx = '\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s+' + $val + '|--?[\w-]+(?:=' + $val + ')?))*\s+commit(?![\w-])'
+    # Sin cuerpos de heredoc ni lineas de comentario (sus apostrofos descuadran la mascara): un git entre comillas es texto
+    $t = (Split-Cuerpos $cmd).texto -replace '(?m)^[ \t]*#.*$', ''
+    $mask = Get-MascaraComillas $t
+    foreach ($m in [regex]::Matches($t, $rx, 'IgnoreCase')) { if (-not $mask[$m.Index]) { return $true } }
+    return $false
+}
+
 # Archivos que un comando Bash/PowerShell escribe (mejor esfuerzo).
 # Devuelve @{ destinos = rutas de todo lo que toca (escribir, copiar o mover);
 #             escrituras = @(@{ ruta; lineas }) solo las que escriben texto (Set-Content, >, tee, heredoc...);

@@ -1,13 +1,13 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "agent-director",
-  "description": "Marketplace del plugin agent-director: director que delega, auditor de pasos, guardia y panel.",
+  "description": "Director que delega en 5 agentes, auditor de pasos, guardia (con aprobación de git push), freno a búsquedas pesadas, pausa por límite de 5 h, panel y skill. / Director delegating to 5 agents, step auditor, guard (with git push approval), heavy-search protection, 5-hour limit pause, panel and skill.",
   "owner": { "name": "agent-director contributors" },
   "plugins": [
     {
       "name": "agent-director",
       "source": "./plugins/agent-director",
-      "description": "Flujo con un director que delega en agentes, auditor de pasos, guardia de lecturas/escrituras y panel de auditoria.",
+      "description": "Director que delega en 5 agentes, auditor de pasos, guardia (con aprobación de git push), freno a búsquedas pesadas, pausa por límite de 5 h, panel y skill. / Director delegating to 5 agents, step auditor, guard (with git push approval), heavy-search protection, 5-hour limit pause, panel and skill.",
       "homepage": "https://github.com/escarber9/agent-director",
       "category": "productivity",
       "tags": ["claude-code", "subagents", "hooks", "auditor", "windows", "powershell"]
