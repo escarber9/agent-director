@@ -2,6 +2,10 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada versión del plugin (`version` en `plugin.json`) debe tener su entrada aquí; lo comprueba `pruebas/probar-version.ps1`. La versión solo sube si cambian archivos del plugin (todo `plugins/agent-director/` salvo `README*.md`). / The version only bumps when plugin files change (everything under `plugins/agent-director/` except `README*.md`).
 
+## Unreleased / Sin versión (solo documentación)
+
+- README al día con las 8 opciones, la aprobación de `git push` y la protección contra búsquedas pesadas; nueva prueba `pruebas/probar-readme.ps1`. / READMEs updated with the 8 options, `git push` approval and heavy-search protection; new test `pruebas/probar-readme.ps1`.
+
 ## [0.3.1] - 2026-12-21
 
 ### Añadido / Added
